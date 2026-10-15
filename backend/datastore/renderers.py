@@ -20,13 +20,31 @@ def _as_text(raw) -> str:
 
 
 def render_json(raw, config: dict) -> list[dict]:
-    """JsonPath-based extraction: config = {"root_path"?, "columns": [{"name", "path"}]}.
+    """JsonPath-based extraction: config = {"json_format"?, "root_path"?, "columns"?: [{"name", "path"}]}.
 
-    ``root_path`` (default "$") selects the row nodes; when it resolves to a
-    single JSON array, that array's elements are the rows. Each column's
-    ``path`` is a JsonPath evaluated relative to its own row node (not the
-    whole document) -- omit ``columns`` entirely to pass matched row objects
-    through as-is.
+    ``json_format`` (default "records") picks which of pandas' own
+    ``read_json(orient=...)`` list-shaped conventions the selected JSON node
+    uses -- "index"/"columns"/"table" aren't offered here, they don't fit
+    this renderer's row/column model the way these three do:
+
+    - "records": ``[{"col1": v, ...}, ...]`` -- the original/default
+      behaviour. ``root_path`` (default "$") selects the row nodes; when it
+      resolves to a single JSON array, that array's elements are the rows.
+      Each column's ``path`` is a JsonPath evaluated relative to its own row
+      node (not the whole document) -- omit ``columns`` entirely to pass
+      matched row objects through as-is.
+    - "split": ``{"columns": [...], "data": [[...], ...]}`` (pandas'
+      ``to_json(orient="split")`` shape) -- ``root_path`` selects this
+      object (default "$", i.e. the whole document already has this shape).
+      ``data``'s rows pair up with the document's own ``columns`` list
+      positionally; this renderer's own ``columns``, if given, renames them
+      the same way render_delimited's ``columns`` renames a header row (by
+      position -- each entry's ``path`` is unused, only ``name``).
+    - "values": ``[[v1, v2, ...], ...]`` -- ``root_path`` selects this bare
+      array; there are no column names anywhere in the document, so this
+      renderer's own ``columns`` supplies them positionally (``name`` only,
+      ``path`` unused) -- a position past the end of ``columns`` falls back
+      to "col{N}" (1-indexed).
     """
     from jsonpath_ng.ext import parse
 
@@ -38,11 +56,35 @@ def render_json(raw, config: dict) -> list[dict]:
         return []
     doc = json.loads(_as_text(raw)) if isinstance(raw, (str, bytes, bytearray)) else raw
     root_path = config.get('root_path') or '$'
+    json_format = config.get('json_format') or 'records'
+    columns = config.get('columns') or []
+
+    if json_format == 'split':
+        matches = parse(root_path).find(doc)
+        selected = matches[0].value if matches and isinstance(matches[0].value, dict) else {}
+        doc_names = list(selected.get('columns') or [])
+        names = [
+            (columns[i]['name'] if i < len(columns) and columns[i].get('name') else doc_names[i])
+            for i in range(len(doc_names))
+        ]
+        return [dict(zip(names, row)) for row in (selected.get('data') or [])]
+
+    if json_format == 'values':
+        matches = parse(root_path).find(doc)
+        selected = matches[0].value if matches and isinstance(matches[0].value, list) else []
+
+        def name_for(i: int) -> str:
+            if i < len(columns) and columns[i].get('name'):
+                return columns[i]['name']
+            return f'col{i + 1}'
+
+        return [{name_for(i): v for i, v in enumerate(row)} for row in selected]
+
+    # "records" (default) -- unchanged from the original implementation.
     row_nodes = [match.value for match in parse(root_path).find(doc)]
     if len(row_nodes) == 1 and isinstance(row_nodes[0], list):
         row_nodes = row_nodes[0]
 
-    columns = config.get('columns') or []
     if not columns:
         return [node for node in row_nodes if isinstance(node, dict)]
 

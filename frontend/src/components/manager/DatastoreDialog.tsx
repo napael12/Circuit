@@ -128,6 +128,7 @@ export function DatastoreDialog({
   const [accessType, setAccessType] = useState<Datastore['access_type']>(initial?.access_type || 'http')
   const [requestMethod, setRequestMethod] = useState<Datastore['request_method']>(initial?.request_method ?? 'GET')
   const [requestParams, setRequestParams] = useState<Record<string, string>>(initial?.request_params ?? {})
+  const [requestHeaders, setRequestHeaders] = useState<Record<string, string>>(initial?.request_headers ?? {})
   const [requestBody, setRequestBody] = useState(initial?.request_body ?? '')
   const [filePath, setFilePath] = useState(initial?.file_path ?? '')
   const [fileExpression, setFileExpression] = useState(initial?.file_expression ?? '')
@@ -212,12 +213,13 @@ export function DatastoreDialog({
       fileExpression,
       sourceDatastore,
       JSON.stringify(requestParams),
+      JSON.stringify(requestHeaders),
       JSON.stringify(rendererConfig),
     ]
     return new Set(discoverAllParams(...sources))
   }, [
     inlineSql, objectKey, objectUrl, body, dataUrl, requestBody, filePath, fileExpression,
-    sourceDatastore, requestParams, rendererConfig,
+    sourceDatastore, requestParams, requestHeaders, rendererConfig,
   ])
 
   const paramRows = useMemo<ParamRow[]>(() => {
@@ -328,6 +330,7 @@ export function DatastoreDialog({
     data_url: sourceType === 'serialized' && accessType === 'http' ? dataUrl : '',
     request_method: sourceType === 'serialized' && accessType === 'http' ? requestMethod : 'GET',
     request_params: sourceType === 'serialized' && accessType === 'http' ? requestParams : {},
+    request_headers: sourceType === 'serialized' && accessType === 'http' ? requestHeaders : {},
     request_body:
       sourceType === 'serialized' && accessType === 'http' && requestMethod === 'POST' ? requestBody : '',
     file_path: sourceType === 'serialized' && accessType === 'file' ? filePath : '',
@@ -374,6 +377,7 @@ export function DatastoreDialog({
     data_url: sourceType === 'serialized' && accessType === 'http' ? dataUrl : '',
     request_method: sourceType === 'serialized' && accessType === 'http' ? requestMethod : 'GET',
     request_params: sourceType === 'serialized' && accessType === 'http' ? requestParams : {},
+    request_headers: sourceType === 'serialized' && accessType === 'http' ? requestHeaders : {},
     request_body:
       sourceType === 'serialized' && accessType === 'http' && requestMethod === 'POST' ? requestBody : '',
     file_path: sourceType === 'serialized' && accessType === 'file' ? filePath : '',
@@ -635,6 +639,8 @@ export function DatastoreDialog({
                 onRequestMethodChange={setRequestMethod}
                 requestParams={requestParams}
                 onRequestParamsChange={setRequestParams}
+                requestHeaders={requestHeaders}
+                onRequestHeadersChange={setRequestHeaders}
                 requestBody={requestBody}
                 onRequestBodyChange={setRequestBody}
                 objectKey={objectKey}

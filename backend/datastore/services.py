@@ -57,12 +57,18 @@ def _fetch_serialized_http(ds: Datastore, params: dict) -> bytes | str:
 
     request_params = {k: substitute_vars(str(v), params) for k, v in (ds.request_params or {}).items()}
     query_params = {**kwargs['params'], **request_params}
+    # This datastore's own headers merge on top of the connection's
+    # (Authorization, Additional headers -- see HttpConnectionBackend.
+    # request_kwargs) the same way request_params merges on top of the
+    # connection's own query params above -- a same-named header here wins.
+    request_headers = {k: substitute_vars(str(v), params) for k, v in (ds.request_headers or {}).items()}
+    headers = {**kwargs['headers'], **request_headers}
     method = ds.request_method or Datastore.METHOD_GET
     data = substitute_vars(ds.request_body, params) if method == Datastore.METHOD_POST else None
 
     resp = requests.request(
         method, url, params=query_params or None, data=data,
-        headers=kwargs['headers'], auth=kwargs['auth'], timeout=kwargs['timeout'],
+        headers=headers, auth=kwargs['auth'], timeout=kwargs['timeout'],
     )
     resp.raise_for_status()
     return resp.content
@@ -183,6 +189,7 @@ def datastore_from_dict(d: dict) -> Datastore:
         data_url=d.get('data_url') or '',
         request_method=d.get('request_method') or Datastore.METHOD_GET,
         request_params=d.get('request_params') or {},
+        request_headers=d.get('request_headers') or {},
         request_body=d.get('request_body') or '',
         file_path=d.get('file_path') or '',
         file_expression=d.get('file_expression') or '',

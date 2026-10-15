@@ -31,6 +31,7 @@ export interface DatastoreClipboardEntry {
   data_url: string
   request_method: 'GET' | 'POST'
   request_params: Record<string, string>
+  request_headers: Record<string, string>
   request_body: string
   file_path: string
   file_expression: string
@@ -68,6 +69,7 @@ export function datastoreToClipboard(ds: Datastore): DatastoreClipboardEntry {
     data_url: ds.data_url,
     request_method: ds.request_method,
     request_params: ds.request_params,
+    request_headers: ds.request_headers,
     request_body: ds.request_body,
     file_path: ds.file_path,
     file_expression: ds.file_expression,
@@ -103,6 +105,7 @@ export function localRefToClipboard(ref: PanelDatastoreRef): DatastoreClipboardE
     data_url: ref.data_url ?? '',
     request_method: ref.request_method ?? 'GET',
     request_params: ref.request_params ?? {},
+    request_headers: ref.request_headers ?? {},
     request_body: ref.request_body ?? '',
     file_path: ref.file_path ?? '',
     file_expression: ref.file_expression ?? '',
@@ -142,6 +145,7 @@ export function clipboardToLocalRef(entry: DatastoreClipboardEntry, id: string, 
     data_url: entry.data_url,
     request_method: entry.request_method,
     request_params: entry.request_params,
+    request_headers: entry.request_headers,
     request_body: entry.request_body,
     file_path: entry.file_path,
     file_expression: entry.file_expression,
@@ -182,6 +186,7 @@ export function clipboardToGlobalPayload(entry: DatastoreClipboardEntry, id: str
     data_url: entry.data_url,
     request_method: entry.request_method,
     request_params: entry.request_params,
+    request_headers: entry.request_headers,
     request_body: entry.request_body,
     file_path: entry.file_path,
     file_expression: entry.file_expression,

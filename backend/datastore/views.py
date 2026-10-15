@@ -128,6 +128,7 @@ class DatastoreViewSet(ModelViewSet):
             data_url=original.data_url,
             request_method=original.request_method,
             request_params=original.request_params,
+            request_headers=original.request_headers,
             request_body=original.request_body,
             file_path=original.file_path,
             file_expression=original.file_expression,

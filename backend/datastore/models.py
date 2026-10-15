@@ -156,6 +156,12 @@ class Datastore(models.Model):
     # key -> value query/form params merged into the HTTP request. Supports
     # ${param} substitution in each value.
     request_params = models.JSONField(default=dict, blank=True)
+    # key -> value HTTP headers merged into the request (services.
+    # _fetch_serialized_http), on top of whatever the connection's own
+    # Authorization/Additional headers already contribute -- a same-named
+    # header here overrides the connection's. Supports ${param}
+    # substitution in each value, same as request_params.
+    request_headers = models.JSONField(default=dict, blank=True)
     # Raw request body (JSON/text/XML text), used instead of/alongside
     # request_params for POST. Supports ${param} substitution.
     request_body = models.TextField(blank=True)
@@ -268,6 +274,7 @@ class Datastore(models.Model):
             self.request_body, self.file_path, self.file_expression, self.source_datastore,
         ]
         texts += list(strings_in(self.request_params))
+        texts += list(strings_in(self.request_headers))
         texts += list(strings_in(self.renderer_config))
 
         names: list[str] = []

@@ -47,6 +47,8 @@ interface Props {
   onRequestMethodChange: (v: Datastore['request_method']) => void
   requestParams: Record<string, string>
   onRequestParamsChange: (v: Record<string, string>) => void
+  requestHeaders: Record<string, string>
+  onRequestHeadersChange: (v: Record<string, string>) => void
   requestBody: string
   onRequestBodyChange: (v: string) => void
   objectKey: string
@@ -87,6 +89,7 @@ export function SerializedDataFields(props: Props) {
   const {
     accessType, onAccessTypeChange, connectionOptions, connection, onConnectionChange,
     dataUrl, onDataUrlChange, requestMethod, onRequestMethodChange, requestParams, onRequestParamsChange,
+    requestHeaders, onRequestHeadersChange,
     requestBody, onRequestBodyChange, objectKey, onObjectKeyChange, objectUrl, onObjectUrlChange,
     filePath, onFilePathChange, fileExpression, onFileExpressionChange,
     rendererType, rendererConfig, onRendererChange, body, onBodyChange, bodyOpen, onBodyOpenChange,
@@ -116,6 +119,31 @@ export function SerializedDataFields(props: Props) {
       key = `param${i}`
     }
     onRequestParamsChange({ ...requestParams, [key]: '' })
+  }
+
+  const headerRows = Object.entries(requestHeaders)
+
+  const setHeaderKey = (i: number, key: string) => {
+    const next = [...headerRows]
+    next[i] = [key, next[i][1]]
+    onRequestHeadersChange(Object.fromEntries(next))
+  }
+  const setHeaderValue = (i: number, value: string) => {
+    const next = [...headerRows]
+    next[i] = [next[i][0], value]
+    onRequestHeadersChange(Object.fromEntries(next))
+  }
+  const removeHeader = (i: number) => {
+    onRequestHeadersChange(Object.fromEntries(headerRows.filter((_, idx) => idx !== i)))
+  }
+  const addHeader = () => {
+    let i = headerRows.length + 1
+    let key = `X-Header-${i}`
+    while (key in requestHeaders) {
+      i += 1
+      key = `X-Header-${i}`
+    }
+    onRequestHeadersChange({ ...requestHeaders, [key]: '' })
   }
 
   return (
@@ -198,6 +226,36 @@ export function SerializedDataFields(props: Props) {
                 <Button variant="outline" size="sm" className="w-fit" onClick={addParam}>
                   <Plus />
                   Add parameter
+                </Button>
+              </div>
+            </div>
+            <div>
+              <div className="mb-1 text-[0.78em] text-muted-foreground">
+                Headers (key/value, each value supports ${'{param}'}) -- override the connection's own Authorization/Additional headers by name
+              </div>
+              <div className="flex flex-col gap-1">
+                {headerRows.map(([key, value], i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    <Input
+                      placeholder="Header"
+                      value={key}
+                      onChange={(e) => setHeaderKey(i, e.target.value)}
+                      className={cn(h, 'w-[160px] font-mono')}
+                    />
+                    <Input
+                      placeholder="Value"
+                      value={value}
+                      onChange={(e) => setHeaderValue(i, e.target.value)}
+                      className={cn(h, 'flex-1 font-mono')}
+                    />
+                    <Button variant="ghost" size="icon-sm" onClick={() => removeHeader(i)}>
+                      <Trash2 />
+                    </Button>
+                  </div>
+                ))}
+                <Button variant="outline" size="sm" className="w-fit" onClick={addHeader}>
+                  <Plus />
+                  Add header
                 </Button>
               </div>
             </div>

@@ -43,6 +43,7 @@ function refToDatastore(ref: PanelDatastoreRef): Datastore & { source_datastore_
     data_url: ref.data_url ?? '',
     request_method: ref.request_method ?? 'GET',
     request_params: ref.request_params ?? {},
+    request_headers: ref.request_headers ?? {},
     request_body: ref.request_body ?? '',
     file_path: ref.file_path ?? '',
     file_expression: ref.file_expression ?? '',

@@ -148,6 +148,8 @@ export interface Datastore {
   request_method: 'GET' | 'POST'
   /** source_type=serialized + access_type=http only: key -> value query/form params. Each value supports ${param}. */
   request_params: Record<string, string>
+  /** source_type=serialized + access_type=http only: key -> value HTTP headers, merged on top of whatever the connection's own Authorization/Additional headers already contribute (a same-named header here wins). Each value supports ${param}. */
+  request_headers: Record<string, string>
   /** source_type=serialized + access_type=http only: raw request body (JSON/text/XML) for POST. Supports ${param} (falling back to Settings for anything a param doesn't resolve, dotted keys like ${s3.bucket} included, or ${env.NAME} for this server's own OS environment). */
   request_body: string
   /** source_type=serialized + access_type=file only: a directory on the server's own filesystem. Supports ${param} (falling back to Settings for anything a param doesn't resolve, dotted keys like ${s3.bucket} included, or ${env.NAME} for this server's own OS environment). */
@@ -168,7 +170,12 @@ export interface Datastore {
   /** How raw content is turned into rows/columns -- see datastore/renderers.py. source_type=serialized offers none ("No Processing")/json/xml/delimited. */
   renderer_type: RendererType
   /**
-   * renderer_type=json/xml: {root_path?, columns: RendererColumn[]}.
+   * renderer_type=json: {json_format?: 'records'|'split'|'values' (default
+   *   'records' -- see datastore/renderers.py's render_json for each
+   *   shape), root_path?, columns?: RendererColumn[] (JsonPath per column
+   *   when json_format='records'; name-only, by position, when 'split'/
+   *   'values')}.
+   * renderer_type=xml: {root_path?, columns: RendererColumn[]}.
    * renderer_type=delimited: {delimiter, has_header, quote_char?, columns?: string[]}.
    * renderer_type=fixed_width: {fields: RendererField[]}.
    */
@@ -451,6 +458,7 @@ export interface PanelDatastoreRef {
   data_url?: string
   request_method?: 'GET' | 'POST'
   request_params?: Record<string, string>
+  request_headers?: Record<string, string>
   request_body?: string
   file_path?: string
   file_expression?: string
