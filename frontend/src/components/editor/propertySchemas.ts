@@ -26,7 +26,7 @@ const WEIGHT: FieldSchema = {
   help: "Flex weight among siblings, or a fixed size (weight × ~320px) when the parent layout's Scrollable is on",
 }
 const DATA_BOUND: FieldSchema = { key: 'datastore', label: 'Datastore', type: 'select', dynamicOptions: 'datastores' }
-/** datatable/chart/plotly-chart/kpi/pivot only -- DatastoreStatusBadge. Unset/false -- hidden (the default for all of these). */
+/** datatable/chart/kpi/pivot only -- DatastoreStatusBadge. Unset/false -- hidden (the default for all of these). Not offered on plotly-chart (no bound datastore to badge), though an already-saved plotly-chart with this already true still renders the badge against its legacy bound datastore. */
 const SHOW_STATUS_BADGE: FieldSchema = {
   key: 'showStatusBadge',
   label: 'Show Status Badge',
@@ -104,26 +104,10 @@ const DATATABLE: FieldSchema[] = [
   { key: 'treeIdField', label: 'Row id field', type: 'text', help: 'treeRows only -- defaults to "id"' },
   { key: 'treeParentField', label: 'Parent id field', type: 'text', help: 'treeRows only -- defaults to "parentId"' },
   {
-    key: 'colorScaleGroup',
-    label: 'Color Scale Group',
-    type: 'csv',
-    help: 'Field names of this table\'s own columns whose Color scale should combine into one shared min/max range, instead of each column scaling against just its own values -- enter multiple, comma-separated (e.g. "mon, tue, wed"). Color scale itself is turned on per-column, on each datatable-column\'s own Color scale field -- a column named here still needs that turned on to actually render colored',
-  },
-  {
-    key: 'colorScaleMode',
-    label: 'Color Scale Mode',
-    type: 'select',
-    options: ['none', 'row'],
-    noneLabel: 'Column (default)',
-    help: 'Column (default) -- no table-level scoping; each column\'s own Color scale field (datatable-column) manages its own scaling, optionally sharing a range with Color Scale Group above. Row -- Color Scale Group\'s columns instead scale independently within just that row, so a row\'s own highest/lowest value among the group stands out regardless of other rows. None -- turns off color scaling for every column in this table, even one with its own Color scale turned on',
-  },
-  {
-    key: 'colorScaleScheme',
-    label: 'Color Scale Scheme',
-    type: 'select',
-    options: ['red-green', 'green-red', 'blue-red', 'purple-orange', 'grayscale'],
-    noneLabel: 'Red / Amber / Green (default)',
-    help: 'The low/mid/high palette every Color scale column in this table uses. green-red is red-green inverted, for a column where the high end is the bad one',
+    key: 'treeLabelField',
+    label: 'Node label field',
+    type: 'text',
+    help: 'treeRows only -- field shown as each tree node\'s own label, in the first column, instead of that column\'s own value. Blank -- the first column\'s own value (the original behavior)',
   },
   { key: 'drilldownIds', label: 'Drilldowns', type: 'multiselect', dynamicOptions: 'drilldowns', help: 'Adds each to this control\'s right-click menu' },
   { key: 'linkIds', label: 'Links', type: 'multiselect', dynamicOptions: 'links', help: 'Adds each to this control\'s right-click menu' },
@@ -136,22 +120,18 @@ const DATATABLE_COLUMN: FieldSchema[] = [
   { key: 'dataType', label: 'Data type', type: 'select', options: ['str', 'number', 'datetime', 'date', 'badge'] },
   { key: 'dataFormat', label: 'Format', type: 'text', help: '"0,000.00" for numbers, "0.0%"/"0%" for percentages (×100, e.g. raw 0.03 -> "3.0%"); "yyyy-MM-dd" / "yyyyMMdd HH:mm" for dates' },
   { key: 'humanReadable', label: 'Human Readable', type: 'checkbox', help: 'Data type=number only -- abbreviates as k/m/b (1234 -> 1.2k), overriding Format' },
-  {
-    key: 'colorScale',
-    label: 'Color scale',
-    type: 'select',
-    options: ['sequential', 'diverging'],
-    noneLabel: 'None',
-    help: 'Persistently colors each cell by where its value falls in the column\'s range (low/mid/high), as long as its values parse as numbers -- not limited to Data type=number. Diverging adds a midpoint color, for a column centered on zero/a target. See the datatable\'s own Color Scale Group to combine several columns onto one shared range',
-  },
-  { key: 'colorScaleMin', label: 'Color scale min', type: 'number', help: 'Blank -- auto, from the lowest value currently loaded' },
-  { key: 'colorScaleMax', label: 'Color scale max', type: 'number', help: 'Blank -- auto, from the highest value currently loaded' },
   { key: 'widthMin', label: 'Min width', type: 'number' },
   { key: 'widthMax', label: 'Max width', type: 'number' },
   { key: 'align', label: 'Align', type: 'select', options: ['left', 'right', 'middle'] },
   { key: 'parameter', label: 'Sets parameter', type: 'text', help: 'Row click sets this panel parameter' },
   { key: 'filterType', label: 'Filter type', type: 'select', options: ['text', 'selector'], noneLabel: 'No filter' },
   { key: 'style', label: 'Style', type: 'text', help: 'CSS declarations, e.g. "color: gray; font-weight: bold" -- applied to every cell in the column' },
+  {
+    key: 'useAsRowStyle',
+    label: 'Use as Rowstyle',
+    type: 'checkbox',
+    help: 'Treats this column\'s own value, per row, as CSS declarations applied to that whole row instead of rendering it as a normal cell -- e.g. "background-color: #fee". Blank for a given row does nothing. Pair with Hidden above to keep the raw CSS text out of the table',
+  },
   {
     key: 'transposeHeaderStyle',
     label: 'Transpose Header Style',
@@ -205,16 +185,21 @@ const PLOTLY_CHART: FieldSchema[] = [
   ...COMMON,
   WEIGHT,
   HIDE_TITLE,
-  DATA_BOUND,
   {
     key: 'plotlyConfig',
     label: 'Style config',
     type: 'json',
     help:
-      'Declarative JSON merged into Plotly layout/traces -- { "layout": {...}, "traces": [{...}] } (no code execution). ' +
-      'layout may reference ${param} (e.g. a dynamic title); unknown ${name} is left as-is',
+      'Pure-JSON Plotly chart -- { "data": [{...}], "layout": {...} } (no code execution). ' +
+      '"data": an array of complete Plotly trace objects -- an alternative to adding plotly-trace children below (same engine, same tokens/rules either way; pick whichever authoring style you prefer, or mix charts that use one or the other). Every value should be a qualified "#datastoreName.column#" token naming a datastore registered on this panel (there\'s no datastore bound to the chart itself -- a bare "#column#" has nothing to resolve against and becomes an empty array). ' +
+      'layout may reference ${param} (e.g. a dynamic title); unknown ${name} is left as-is. ' +
+      'Example: {"data":[{"type":"scatter","x":"#prices.date#","y":"#prices.close#"},{"type":"bar","x":"#sales.category#","y":"#sales.total#"}]} ("prices"/"sales" are just example names for whatever datastores are registered on this panel). ' +
+      'Type validation (falls back to scatter), heatmap/surface auto-gridify, and heatmap\'s default colorscale all work the same as plotly-trace (below). ' +
+      '"series"/"seriesField" are accepted for shape-parity with plotly-trace\'s Trace config but have no effect here (no bound dataset to filter) -- use separate datastores/entries for multiple series instead. ' +
+      'When "data" is a non-empty array it replaces any plotly-trace children entirely for this chart (mutually exclusive per chart, JSON-wins). ' +
+      'No refresh/CSV export (both assume one bound dataset); drilldowns/links below still work. ' +
+      '(A chart saved before this field existed may still have a bound Datastore -- no longer settable here, but still honored: an unqualified "#column#" token in a plotly-trace child still resolves against it.)',
   },
-  SHOW_STATUS_BADGE,
   { key: 'drilldownIds', label: 'Drilldowns', type: 'multiselect', dynamicOptions: 'drilldowns', help: 'Adds each to this control\'s right-click menu' },
   { key: 'linkIds', label: 'Links', type: 'multiselect', dynamicOptions: 'links', help: 'Adds each to this control\'s right-click menu' },
 ]
@@ -223,33 +208,25 @@ const PLOTLY_TRACE: FieldSchema[] = [
   { key: 'fieldDisplay', label: 'Name', type: 'text', help: "Legend name; blank falls back to Trace config's own \"name\", if any" },
   { key: 'hidden', label: 'Hidden', type: 'checkbox', help: 'Excludes this trace from the plot' },
   {
-    key: 'seriesField',
-    label: 'Series Column',
-    type: 'text',
-    help: "Datastore column holding each row's series identifier, for multiple traces off one dataset. Blank uses 'series'. Overridden by Trace config's own \"seriesField\" if it sets one",
-  },
-  {
-    key: 'series',
-    label: 'Series Value',
-    type: 'text',
-    help: 'Only rows whose Series Column equals this feed this trace -- filters one dataset down per trace. Blank = every row. May reference ${param}. Overridden by Trace config\'s own "series" if it sets one',
-  },
-  {
     key: 'traceConfig',
     label: 'Trace config',
     type: 'json',
     help:
-      'This trace\'s Plotly object, authored as JSON (no code execution) -- any property, for any of: bar, box, candlestick, heatmap, histogram, pie, scatter, surface (anything else falls back to scatter). ' +
+      'This trace\'s Plotly object, authored as JSON (no code execution) -- any property, for any of: bar, box, candlestick, heatmap, histogram, pie, scatter, sunburst, surface, treemap (anything else falls back to scatter). ' +
       'A value that\'s only "#columnName#" becomes an array of that datastore column\'s value, one per row (x, y, z, open/high/low/close, labels, values, marker.size, marker.color, ...). ' +
-      'A value mixing "#columnName#" with other text becomes one formatted string per row (for text/hovertext). Any other string may reference ${param}. ' +
-      'Two reserved keys select which rows feed this trace rather than being passed to Plotly -- same as the Series Column/Series Value fields above, just here instead if you\'d rather keep it all in JSON: "series" (only rows whose "seriesField" column -- default \'series\' -- equals it; blank/absent = every row) and "seriesField". ' +
-      'Examples -- line: {"type":"scatter","mode":"lines","x":"#date#","y":"#price#"}. bar: {"type":"bar","x":"#category#","y":"#value#"}. ' +
-      'bubble: {"type":"scatter","mode":"markers","x":"#x#","y":"#y#","marker":{"size":"#size#"}}. pie: {"type":"pie","labels":"#category#","values":"#amount#"}. ' +
-      'box: {"type":"box","y":"#value#","x":"#group#"}. histogram: {"type":"histogram","x":"#value#"}. ' +
-      'candlestick: {"type":"candlestick","x":"#date#","open":"#open#","high":"#high#","low":"#low#","close":"#close#"}. ' +
+      'Qualify it with another datastore\'s name registered on this panel -- "#datastoreName.columnName#" -- to pull from that datastore instead of this chart\'s own (legacy) bound Datastore; only applies when the part before the first dot matches a registered datastore name, otherwise it\'s a nested field path within this chart\'s own row as usual. Always qualify in new traces so it\'s unambiguous which datastore each column comes from -- every example below does. ' +
+      'A value mixing "#columnName#" with other text becomes one formatted string per row (for text/hovertext, qualified names not supported there). Any other string may reference ${param}. ' +
+      'Two reserved keys select which rows feed this trace rather than being passed to Plotly -- this is the only way to set them now (the old separate Series Column/Series Value fields were removed as redundant with these): "series" (only rows whose "seriesField" column -- default \'series\' -- equals it; blank/absent = every row, may reference ${param}) and "seriesField" (which column "series" is matched against). ' +
+      'Examples -- line: {"type":"scatter","mode":"lines","x":"#prices.date#","y":"#prices.close#"}. bar: {"type":"bar","x":"#sales.category#","y":"#sales.total#"}. ' +
+      'bubble: {"type":"scatter","mode":"markers","x":"#sales.x#","y":"#sales.y#","marker":{"size":"#sales.size#"}}. pie: {"type":"pie","labels":"#sales.category#","values":"#sales.amount#"}. ' +
+      'box: {"type":"box","y":"#sales.value#","x":"#sales.group#"}. histogram: {"type":"histogram","x":"#sales.value#"}. ' +
+      'sunburst (hierarchical, one row per node): {"type":"sunburst","ids":"#sales.id#","labels":"#sales.label#","parents":"#sales.parent#","values":"#sales.value#"} -- "parents" is each row\'s own parent id (blank/"" for a root node); "branchvalues":"total" (a layout-less trace property) makes a parent\'s ring size the sum of its children instead of needing its own value. ' +
+      'treemap: same shape as sunburst (ids/labels/parents/values, same "branchvalues" option) -- {"type":"treemap","ids":"#sales.id#","labels":"#sales.label#","parents":"#sales.parent#","values":"#sales.value#"} -- nested rectangles instead of nested rings, same hierarchy data either way. ' +
+      'candlestick: {"type":"candlestick","x":"#prices.date#","open":"#prices.open#","high":"#prices.high#","low":"#prices.low#","close":"#prices.close#"}. ' +
       'timeseries: same as line -- Plotly auto-detects a date x-axis (or set plotlyConfig.layout.xaxis.type explicitly). ' +
-      'heatmap/surface (long/tidy data, one row per x,y cell): {"type":"heatmap","x":"#xcol#","y":"#ycol#","z":"#zcol#"} -- x/y/z are auto-reshaped into the 2D grid these two need ' +
-      '(distinct x/y values become the grid\'s columns/rows, first-seen order); heatmap colors green-to-red by default, override with colorscale',
+      'heatmap/surface (long/tidy data, one row per x,y cell): {"type":"heatmap","x":"#sales.xcol#","y":"#sales.ycol#","z":"#sales.zcol#"} -- x/y/z are auto-reshaped into the 2D grid these two need ' +
+      '(distinct x/y values become the grid\'s columns/rows, first-seen order); heatmap colors green-to-red by default, override with colorscale. ' +
+      'Two traces on one chart from two different datastores: one trace {"type":"scatter","x":"#prices.date#","y":"#prices.close#"}, another {"type":"bar","x":"#sales.category#","y":"#sales.total#"} -- "prices"/"sales" are just example names for whatever datastores are registered on this panel',
   },
 ]
 
@@ -391,6 +368,12 @@ export const PARAMETER_SCHEMA: FieldSchema[] = [
     label: 'Add to header',
     type: 'checkbox',
     help: "Also shows this parameter's own input directly in the dashboard viewer's header, in addition to the Parameters dialog",
+  },
+  {
+    key: 'headerWidth',
+    label: 'Header width (px)',
+    type: 'number',
+    help: 'Only applies when Add to header is on. Blank -- 144px, the default',
   },
 ]
 

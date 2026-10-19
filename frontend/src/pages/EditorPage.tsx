@@ -47,6 +47,7 @@ import { EditComponentJsonDialog } from '../components/editor/EditComponentJsonD
 import { EditDatastoreJsonDialog } from '../components/editor/EditDatastoreJsonDialog'
 import { EditParameterJsonDialog } from '../components/editor/EditParameterJsonDialog'
 import { ParameterTypeConfigDialog } from '../components/editor/ParameterTypeConfigDialog'
+import { DatatableDecoratorButtons } from '../components/editor/DatatableDecoratorDialogs'
 import { buildColumnsFromSample } from '../components/editor/loadColumns'
 import { LoadColumnsDialog } from '../components/editor/LoadColumnsDialog'
 import { LoadColumnsFromJsonDialog } from '../components/editor/LoadColumnsFromJsonDialog'
@@ -366,15 +367,17 @@ export function EditorPage() {
     }
   }
 
-  const saveAs = async (newPanelId: string) => {
+  const saveAs = async (newPanelId: string, newSlug: string) => {
     try {
       // Slug is a unique alias (Panel.slug, specs/slug.md) -- a copy can't
       // carry over the original's, same as the server's own Clone action
-      // (PanelViewSet.duplicate) leaves it blank rather than colliding.
+      // (PanelViewSet.duplicate) leaves it blank rather than colliding. The
+      // dialog defaults this blank and only sends a value the user typed in
+      // (and that check-slug already confirmed is free).
       await api.post<Panel>('/panels/', {
         id: newPanelId,
         name,
-        slug: null,
+        slug: newSlug.trim() || null,
         category,
         subcategory,
         description,
@@ -1269,16 +1272,19 @@ function SelectionProperties({
   const node = findNodeInContent(content, selection.id)
   if (!node) return null
   return (
-    <PropertyPanel
-      title={node.type}
-      record={node as unknown as Record<string, unknown>}
-      schema={schemaFor(node.type)}
-      datastoreOptions={datastoreOptions}
-      drilldownOptions={drilldownOptions}
-      linkOptions={linkOptions}
-      parameterOptions={parameterOptions}
-      onChange={(patch) => onUpdateNode(node.id, patch)}
-    />
+    <>
+      <PropertyPanel
+        title={node.type}
+        record={node as unknown as Record<string, unknown>}
+        schema={schemaFor(node.type)}
+        datastoreOptions={datastoreOptions}
+        drilldownOptions={drilldownOptions}
+        linkOptions={linkOptions}
+        parameterOptions={parameterOptions}
+        onChange={(patch) => onUpdateNode(node.id, patch)}
+      />
+      {node.type === 'datatable' && <DatatableDecoratorButtons node={node} onChange={(patch) => onUpdateNode(node.id, patch)} />}
+    </>
   )
 }
 
@@ -1318,13 +1324,36 @@ function SaveAsDialog({
 }: {
   open: boolean
   onClose: () => void
-  onSave: (id: string) => void
+  onSave: (id: string, slug: string) => void
 }) {
   const [id, setId] = useState('')
+  const [slug, setSlug] = useState('')
+  const [slugError, setSlugError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (open) setId('')
+    if (open) {
+      setId('')
+      setSlug('')
+      setSlugError(null)
+    }
   }, [open])
+
+  // No `exclude` -- unlike the main editor's Slug field, this is always a
+  // brand-new panel, so any existing match (even the original being copied
+  // from) is a real conflict, same as the backend's own create-time check.
+  const checkSlug = async (value: string) => {
+    const trimmed = value.trim()
+    if (!trimmed) {
+      setSlugError(null)
+      return
+    }
+    try {
+      const res = await api.get<{ available: boolean }>(`/panels/check-slug/?slug=${encodeURIComponent(trimmed)}`)
+      setSlugError(res.available ? null : 'This slug is already in use.')
+    } catch (err) {
+      setSlugError(String(err))
+    }
+  }
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
@@ -1338,11 +1367,22 @@ function SaveAsDialog({
         <Field label="New dashboard id">
           <Input autoFocus value={id} onChange={(e) => setId(e.target.value)} className="h-8 text-[0.85em]" />
         </Field>
+        <Field label="Slug (optional)" error={!!slugError} helperText={slugError ?? undefined}>
+          <Input
+            value={slug}
+            onChange={(e) => {
+              setSlug(e.target.value)
+              setSlugError(null)
+            }}
+            onBlur={() => checkSlug(slug)}
+            className="h-8 text-[0.85em]"
+          />
+        </Field>
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={onClose}>
             Cancel
           </Button>
-          <Button size="sm" disabled={!id} onClick={() => onSave(id)}>
+          <Button size="sm" disabled={!id || !!slugError} onClick={() => onSave(id, slug)}>
             Save
           </Button>
         </DialogFooter>

@@ -21,12 +21,12 @@ import {
   buildColumns,
   buildTransposedColumns,
   buildTreeRows,
-  colorScaleGroupKey,
+  columnScaleDomain,
+  computeHighlightMatches,
   computeTotal,
   diffChangedCells,
   GROUP_ROW_KEY,
   groupRows,
-  isColorScaleEligibleDataType,
   toRows,
   transposeRows,
   type ColorScaleDomains,
@@ -136,68 +136,25 @@ export function DatatableControl({ component, datastores, previewMode }: Control
   // so a column hidden from the on-screen table is still exportable.
   const visibleColumns = useMemo(() => (component.columns ?? []).filter((c) => !c.hidden), [component.columns])
 
-  // PanelNode.colorScale: each scaled column's min/max, from its own
-  // colorScaleMin/Max when set, else the lowest/highest numeric value among
-  // *all* currently loaded rows (not just filtered-to-visible ones, so the
-  // color of a given value doesn't shift as someone types into a column
-  // filter) -- undefined for a non-numeric value, so those never affect the
-  // range. A column left with no numeric value loaded yet gets no entry
-  // (colorScaleStyle then renders it uncolored rather than picking an
-  // arbitrary domain). Eligibility mirrors colorScaleStyle's own gate (see
-  // isColorScaleEligibleDataType in datatableUtils.tsx) -- a column doesn't
-  // need dataType='number' explicitly set, just a dataType that isn't
-  // date/datetime/badge.
-  //
-  // colorScaleGroup (datatable-level, not per-column): columns whose field
-  // is named in component.colorScaleGroup share one bucket key
-  // (colorScaleGroupKey -- a column not named there falls back to its own
-  // id, i.e. a "group" of just itself, unchanged from before grouping
-  // existed) and are bucketed together first; the min/max below is then
-  // computed once per bucket from the union of every member column's
-  // values, and stored under each member's own id -- colorScaleStyle's
-  // per-cell lookup by col.id needs no change at all.
-  // colorScaleMode='row' computes its own domain per cell instead (see
-  // datatableUtils.tsx's rowColorScaleDomain), and 'none' renders no color at
-  // all -- this table-wide scan would just be wasted work in either mode, so
-  // it's skipped entirely.
-  const colorScaleDomains = useMemo<ColorScaleDomains>(() => {
-    if (component.colorScaleMode === 'row' || component.colorScaleMode === 'none') return new Map()
-    const groups = new Map<string, PanelNode[]>()
-    for (const col of visibleColumns) {
-      if (!col.colorScale || col.colorScale === 'none' || !isColorScaleEligibleDataType(col.dataType) || !col.field) continue
-      const key = colorScaleGroupKey(col, component.colorScaleGroup)
-      const members = groups.get(key)
-      if (members) members.push(col)
-      else groups.set(key, [col])
-    }
+  // PanelNode.highlightRules: `` `${rowId}::${field}` -> solid highlight
+  // color ``, from *all* currently loaded rows (not just filtered-to-visible
+  // ones, so a row's rank among the top/bottom N doesn't shift as someone
+  // types into a column filter) -- see computeHighlightMatches.
+  const highlightMatches = useMemo(() => computeHighlightMatches(component.highlightRules ?? [], rows), [component.highlightRules, rows])
+
+  // PanelNode.colorScaleRules, mode='column' only: each such rule's min/max
+  // across all currently loaded rows, by rule id -- mode='row' rules compute
+  // their own domain per cell instead (datatableUtils.tsx's rowScaleDomain),
+  // so there's nothing to precompute for those here.
+  const colorScaleColumnDomains = useMemo<ColorScaleDomains>(() => {
     const domains: ColorScaleDomains = new Map()
-    for (const members of groups.values()) {
-      // First explicit override within the group wins for that end
-      // (conflicting overrides across members aren't reconciled further);
-      // either end left unset is auto-computed from the union below.
-      let min = members.find((c) => c.colorScaleMin !== undefined)?.colorScaleMin
-      let max = members.find((c) => c.colorScaleMax !== undefined)?.colorScaleMax
-      if (min === undefined || max === undefined) {
-        let computedMin = Infinity
-        let computedMax = -Infinity
-        for (const row of rows) {
-          for (const col of members) {
-            const raw = getFieldValue(row, col.field!)
-            const num = typeof raw === 'number' ? raw : parseFloat(String(raw))
-            if (!Number.isFinite(num)) continue
-            if (num < computedMin) computedMin = num
-            if (num > computedMax) computedMax = num
-          }
-        }
-        if (min === undefined) min = computedMin
-        if (max === undefined) max = computedMax
-      }
-      if (Number.isFinite(min) && Number.isFinite(max)) {
-        for (const col of members) domains.set(col.id, { min, max })
-      }
+    for (const rule of component.colorScaleRules ?? []) {
+      if (rule.mode !== 'column') continue
+      const domain = columnScaleDomain(rule, rows)
+      if (domain) domains.set(rule.id, domain)
     }
     return domains
-  }, [visibleColumns, rows, component.colorScaleGroup, component.colorScaleMode])
+  }, [component.colorScaleRules, rows])
 
   const columns = useMemo(() => {
     const onLinkedCellClick = (col: PanelNode, value: unknown) =>
@@ -209,14 +166,17 @@ export function DatatableControl({ component, datastores, previewMode }: Control
     }
     return buildColumns(component.columns, rows, {
       treeToggle: treeMode || isGrouped,
+      // treeMode only, not isGrouped -- a grouped row is a synthetic
+      // {id, subRows} header (see groupRows/GROUP_ROW_KEY), not a real row
+      // with this field on it.
+      treeLabelField: treeMode ? component.treeLabelField : undefined,
       onLinkedCellClick,
       filterEnabled: component.filter,
       changedCells,
       signalMode: signalMode || undefined,
-      colorScaleDomains,
-      colorScaleMode: component.colorScaleMode,
-      colorScaleGroupFields: component.colorScaleGroup,
-      colorScaleScheme: component.colorScaleScheme,
+      highlightMatches,
+      colorScaleRules: component.colorScaleRules,
+      colorScaleColumnDomains,
       headerStyle: component.headerStyle,
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -226,15 +186,15 @@ export function DatatableControl({ component, datastores, previewMode }: Control
     component.columns,
     rows,
     treeMode,
+    component.treeLabelField,
     isGrouped,
     component.id,
     component.filter,
     changedCells,
     signalMode,
-    colorScaleDomains,
-    component.colorScaleMode,
-    component.colorScaleGroup,
-    component.colorScaleScheme,
+    highlightMatches,
+    component.colorScaleRules,
+    colorScaleColumnDomains,
     component.headerStyle,
   ])
 
@@ -257,6 +217,26 @@ export function DatatableControl({ component, datastores, previewMode }: Control
             const value = getFieldValue(row, path)
             setParameter(col.parameter!, value == null ? '' : String(value), component.id)
           })
+        }
+      : undefined
+
+  // "Use as Rowstyle": the first column with it checked supplies each row's
+  // own CSS text (e.g. "background-color: #fee; font-weight: bold"), parsed
+  // the same way col.style already is and applied to the whole <tr> instead
+  // of just one cell -- an empty value does nothing, so only the rows that
+  // actually set something are affected. Combine with that column's own
+  // Hidden to keep the raw CSS text out of the rendered table. Not
+  // meaningful under Transpose (there's no single source row left to read
+  // per transposed row), same exclusion signalOnUpdate/grouping/tree rows
+  // already have.
+  const rowStyleColumn = useMemo(() => (component.columns ?? []).find((c) => c.useAsRowStyle), [component.columns])
+  const onRowStyle =
+    !transpose && rowStyleColumn
+      ? (row: DatatableRow) => {
+          if (GROUP_ROW_KEY in row) return undefined
+          const value = getFieldValue(row, rowStyleColumn.field || '')
+          const text = value == null ? '' : String(value).trim()
+          return text ? parseCssText(text) : undefined
         }
       : undefined
 
@@ -359,6 +339,7 @@ export function DatatableControl({ component, datastores, previewMode }: Control
           recordCount={filteredRecordCount}
           isLoading={loading}
           onRowClick={handleRowClick}
+          onRowStyle={onRowStyle}
           tableLayout={{
             // Undefined/unset behaves as checked -- this control was
             // unconditionally dense before denseLayout existed, and existing

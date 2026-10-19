@@ -199,6 +199,14 @@ class Datastore(models.Model):
     # datastore's own metadata (SQL text, object_key, data_url, renderer_config, etc).
     default_params = models.JSONField(default=dict, blank=True)
 
+    # specs/datastore-postprocessor.md: an ordered list of structured
+    # transform steps (assign/rename/drop/filter/groupby/sort -- see
+    # datastore.postprocessor) applied to the rendered result right before
+    # it's returned/cached/pushed. Deliberately not a free-text script --
+    # see datastore.postprocessor module docstring for why.
+    postprocessor_enabled = models.BooleanField(default=False)
+    postprocessor_ops = models.JSONField(default=list, blank=True)
+
     # specs/api_datastore.md: PUSH ignores refresh_mode entirely (data
     # arrives via the push API call, not a source re-run) -- renderer_config
     # and row_limit still apply to the pushed payload.

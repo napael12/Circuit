@@ -73,7 +73,12 @@ class SqlConnectionBackend(ConnectionBackend):
             host=_resolved(self.conn.host) or None,
             port=self.conn.port or None,
             database=_resolved(self.conn.database) or None,
-            query=self.conn.options or {},
+            # _resolved_deep, not _resolved: this is a dict of query-param
+            # values (the "Extra parameters" box), each of which can itself
+            # reference ${VARIABLE}/${env.NAME} -- a plain _resolved() no-ops
+            # on a dict (it only handles strings), so each value needs its
+            # own pass.
+            query=_resolved_deep(self.conn.options or {}),
         )
 
     def _connect_args(self) -> dict:
@@ -123,25 +128,39 @@ class SnowflakeConnectionBackend(SqlConnectionBackend):
     no single column for "account"), and keeping them together in one dict is
     exactly what the manager UI's "Connection settings" JSON tab edits
     directly, same as a type=s3/http connection's own settings.
+
+    build_url() deliberately returns a bare "snowflake://" with no
+    credentials embedded in it -- every config value instead rides through
+    _connect_args() (SQLAlchemy's own create_engine(url, connect_args=...)
+    kwarg), which SQLAlchemy forwards verbatim to
+    snowflake.connector.connect(**connect_args), bypassing URL string
+    parsing entirely. The alternative, snowflake.sqlalchemy.URL(**cfg)
+    (building one connection: URL *string*), was tried first but
+    snowflake-sqlalchemy validates every value against a restrictive
+    "safe inside a URL" character set (letters/digits/hyphen/dot/
+    underscore only) and raises ArgumentError on anything else -- which an
+    entirely ordinary password, or any ${env.NAME}-resolved secret, routinely
+    contains ('!', '@', ':', '/', ...). connect_args has no such
+    restriction -- any character survives untouched, same as it would
+    typing the value straight into snowflake-connector-python's own
+    connect() call in Python.
     """
 
     #: config keys that aren't real connect() kwargs -- dropped before
-    #: building the URL rather than erroring out as an unknown snowflake-
-    #: connector parameter.
+    #: building connect_args rather than erroring out as an unknown
+    #: snowflake-connector parameter.
     _NON_CONNECT_KEYS = {'test_query'}
 
     def build_url(self):
-        from snowflake.sqlalchemy import URL
+        return 'snowflake://'
 
+    def _connect_args(self) -> dict:
         cfg = {
             key: _resolved(value)
             for key, value in (self.conn.config or {}).items()
             if key not in self._NON_CONNECT_KEYS and value not in (None, '')
         }
-        return URL(**cfg)
-
-    def _connect_args(self) -> dict:
-        return {'login_timeout': self.timeout}
+        return {**cfg, 'login_timeout': self.timeout}
 
 
 #: Fallback token lifetime (seconds) when a token response has no usable expires_in.
@@ -174,7 +193,10 @@ class HttpConnectionBackend(ConnectionBackend):
         return _resolved(self.conn.url) or ''
 
     def request_kwargs(self) -> dict:
-        headers = dict(self.cfg('headers') or {})
+        # _resolved_deep: self.cfg() already called _resolved() on this dict,
+        # but _resolved() only handles strings and no-ops on a dict -- each
+        # header *value* needs its own pass to pick up ${VARIABLE}/${env.NAME}.
+        headers = dict(_resolved_deep(self.cfg('headers') or {}))
         params = {}
         auth = None
         auth_type = self.cfg('auth_type') or self.AUTH_NONE

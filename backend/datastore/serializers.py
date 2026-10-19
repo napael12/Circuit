@@ -2,6 +2,7 @@ from rest_framework import serializers
 
 from . import activity
 from .models import Datastore
+from .postprocessor import PostprocessorError, validate_ops
 from .roles import apply_cascaded_roles
 
 
@@ -23,6 +24,7 @@ class DatastoreSerializer(serializers.ModelSerializer):
             'renderer_config',
             'default_params', 'api_mode', 'refresh_mode', 'cron_schedule',
             'idle_timeout_seconds', 'is_active',
+            'postprocessor_enabled', 'postprocessor_ops',
             'last_run_at', 'last_error', 'created_at', 'updated_at', 'allowed_roles',
         ]
         read_only_fields = ['last_run_at', 'last_error', 'created_at', 'updated_at']
@@ -45,6 +47,15 @@ class DatastoreSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({
                 'api_mode': 'Push mode is only available for Serialized Data datastores using the JSON renderer.',
             })
+
+        # Reject a broken pipeline at Save, not first on preview/run --
+        # shares datastore.postprocessor's own op policy (one place, not two).
+        ops = attrs.get('postprocessor_ops', getattr(self.instance, 'postprocessor_ops', None))
+        if ops:
+            try:
+                validate_ops(ops)
+            except PostprocessorError as exc:
+                raise serializers.ValidationError({'postprocessor_ops': str(exc)}) from exc
         return attrs
 
     def create(self, validated_data):

@@ -353,6 +353,8 @@ export interface DataGridProps<
   recordCount: number
   children?: ReactNode
   onRowClick?: (row: TData) => void
+  /** Per-row inline style, merged onto that row's own <tr> (see data-grid-table.tsx's DataGridTableBodyRow) -- e.g. DatatableControl's "Use as Rowstyle" column. Same unstable-identity treatment as onRowClick: read fresh through the props getter below, excluded from the context memo's own deps. */
+  onRowStyle?: (row: TData) => CSSProperties | undefined
   isLoading?: boolean
   loadingMode?: "skeleton" | "spinner"
   loadingMessage?: ReactNode | string

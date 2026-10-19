@@ -53,6 +53,11 @@ export function childTypesFor(type: NodeType): NodeType[] {
     case 'kpi':
       return ['kpi-column']
     case 'plotly-chart':
+      // A plotly-trace child is just an alternative way to author one trace -- a tree node whose
+      // own Trace config JSON is resolved through the exact same engine as one entry of
+      // plotlyConfig.data (buildTraceFromConfig/resolveTraceValue, plotlyTraceResolution.ts),
+      // including qualified "#datastoreName.column#" tokens. Equally capable, just split across
+      // separate nodes instead of one array -- pick whichever authoring style you prefer.
       return ['plotly-trace']
     default:
       return []
@@ -273,7 +278,7 @@ export function defaultNodeFor(type: NodeType, id: string): PanelNode {
         type,
         title: id,
         weight: 1,
-        plotlyConfig: { layout: { legend: { orientation: 'h' } } },
+        plotlyConfig: { data: [], layout: { legend: { orientation: 'h' } } },
         columns: [],
       }
     case 'plotly-trace':

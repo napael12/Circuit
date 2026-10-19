@@ -22,6 +22,7 @@ from breadboard.templating import substitute_vars
 from connections.backends import HttpConnectionBackend, S3ConnectionBackend, get_backend
 
 from . import activity, cache as result_cache
+from . import postprocessor
 from .engine import execute_query
 from .models import Datastore
 from .renderers import render as render_content
@@ -197,6 +198,8 @@ def datastore_from_dict(d: dict) -> Datastore:
         renderer_type=d.get('renderer_type') or Datastore.RENDERER_NONE,
         renderer_config=d.get('renderer_config') or {},
         default_params=d.get('default_params') or {},
+        postprocessor_enabled=bool(d.get('postprocessor_enabled')),
+        postprocessor_ops=d.get('postprocessor_ops') or [],
     )
 
 
@@ -309,22 +312,35 @@ def _run_uncached(
     ds: Datastore, merged_params: dict, row_limit: int | None, local_datastores: dict[str, Datastore] | None = None,
 ) -> list[dict]:
     limit = ds.row_limit if row_limit is None else row_limit
+    postprocessing = ds.postprocessor_enabled and ds.postprocessor_ops
 
     if ds.source_type == Datastore.SOURCE_QUERY:
         # ${name} is a literal text substitution (see breadboard.templating),
         # applied ahead of SQLAlchemy's own :name bound-parameter handling in
         # execute_query -- the two syntaxes can coexist in the same query.
+        # execute_query always fetches every row before slicing (no SQL-level
+        # LIMIT, see engine.execute_query) -- when a pipeline is active, defer
+        # that slice past it (below) rather than truncating its input, so a
+        # groupby/aggregate step sees the real dataset, not an arbitrarily cut
+        # sample. conn.max_rows (a connection-level safety cap, not a
+        # per-call concern) still applies either way.
         sql_text = substitute_vars(ds.sql_text(), merged_params)
-        return execute_query(ds.connection, sql_text, merged_params, limit)
-
-    if ds.source_type == Datastore.SOURCE_SERIALIZED:
+        result = execute_query(ds.connection, sql_text, merged_params, None if postprocessing else limit)
+    elif ds.source_type == Datastore.SOURCE_SERIALIZED:
         raw = _fetch_serialized_raw(ds, merged_params, local_datastores)
         result = render_content(ds.renderer_type, raw, substitute_config(ds.renderer_config, merged_params))
-        if limit is not None and isinstance(result, list):
+        if limit is not None and isinstance(result, list) and not postprocessing:
             result = result[:limit]
+    else:
+        raise ValueError(f'Unknown source_type: {ds.source_type}')
+
+    if not postprocessing:
         return result
 
-    raise ValueError(f'Unknown source_type: {ds.source_type}')
+    result = postprocessor.apply(ds, result)
+    if limit is not None and isinstance(result, list):
+        result = result[:limit]
+    return result
 
 
 def refresh_scheduled(ds_id: str) -> None:

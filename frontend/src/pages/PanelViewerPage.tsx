@@ -220,6 +220,11 @@ function ParametersButton() {
   )
 }
 
+/** HeaderParameters' own default field width (px) -- unchanged from the
+ * fixed `w-36` every addToHeader parameter used before `headerWidth` existed,
+ * so an already-saved dashboard that never set it renders identically. */
+const DEFAULT_HEADER_PARAM_WIDTH = 144
+
 /** specs/parameters2.md #1 -- renders each addToHeader parameter's own ParamField right in the toolbar, applying immediately on change (same as ParametersControl -- no draft+Apply step like the dialog). */
 function HeaderParameters({ parameters, datastores }: { parameters: PanelParameter[]; datastores: PanelDatastoreRef[] }) {
   const values = useAllParameterValues()
@@ -229,7 +234,7 @@ function HeaderParameters({ parameters, datastores }: { parameters: PanelParamet
       {parameters.map((param) => (
         <div key={param.name} className="flex shrink-0 items-center gap-1.5">
           <label className="shrink-0 text-[0.75em] text-muted-foreground">{param.label}</label>
-          <div className="w-36">
+          <div style={{ width: param.headerWidth || DEFAULT_HEADER_PARAM_WIDTH }}>
             <ParamField param={param} datastores={datastores} value={values[param.name] ?? ''} onChange={(v) => setParameter(param.name, v)} />
           </div>
         </div>

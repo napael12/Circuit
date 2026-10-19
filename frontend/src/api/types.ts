@@ -104,6 +104,22 @@ export interface RendererField {
   width: number
 }
 
+/**
+ * specs/datastore-postprocessor.md: one step of a Datastore's post-processor
+ * pipeline (Datastore.postprocessor_ops), applied in order to the rendered
+ * result before it's cached/returned/pushed. A fixed, structured set of
+ * steps rather than a free-text script -- see backend/datastore/postprocessor.py's
+ * module docstring for why. `expr` is a simpleeval expression (+, -, *, /,
+ * comparisons, boolean logic) referencing other column names, not Python.
+ */
+export type PostprocessorOp =
+  | { type: 'assign'; column: string; expr: string }
+  | { type: 'rename'; mapping: Record<string, string> }
+  | { type: 'drop'; columns: string[] }
+  | { type: 'filter'; expr: string }
+  | { type: 'groupby'; by: string[]; agg: Record<string, string> }
+  | { type: 'sort'; by: string[]; ascending: boolean }
+
 export interface Datastore {
   /** Both the primary key and the display name -- no separate "name" field, same convention as DataConnection. */
   id: string
@@ -181,6 +197,9 @@ export interface Datastore {
    */
   renderer_config: Record<string, unknown>
   default_params: Record<string, unknown>
+  /** specs/datastore-postprocessor.md: whether postprocessor_ops runs, applied last (after row_limit's slice) -- see PostprocessorOp. */
+  postprocessor_enabled: boolean
+  postprocessor_ops: PostprocessorOp[]
   /** specs/api_datastore.md: public API access via the pull/push endpoints. 'push' is only valid for source_type='serialized' using the JSON renderer. */
   api_mode: 'none' | 'pull' | 'push'
   refresh_mode: 'on_demand' | 'scheduled'
@@ -396,6 +415,8 @@ export interface PanelParameter {
   displayColumn?: string
   /** Also renders this parameter's own ParamField directly in the dashboard viewer's header toolbar (see PanelViewerPage.tsx), in addition to the Parameters dialog/parameters control. Applies immediately on change, same as the parameters control -- no separate "close"/Apply step. */
   addToHeader?: boolean
+  /** addToHeader only -- the field's width in the header toolbar, in pixels. Unset/blank -- the default 144px (see PanelViewerPage.tsx's HeaderParameters), the same fixed width every addToHeader parameter used before this existed. */
+  headerWidth?: number
   /**
    * Which widget ParamField renders -- see ParametersDialog.tsx. Unset (no
    * specific Parameter type picked) is always a plain text Input, or --
@@ -469,6 +490,8 @@ export interface PanelDatastoreRef {
   renderer_type?: RendererType
   renderer_config?: Record<string, unknown>
   default_params?: Record<string, string>
+  postprocessor_enabled?: boolean
+  postprocessor_ops?: PostprocessorOp[]
 }
 
 export type NodeType =
@@ -486,6 +509,29 @@ export type NodeType =
   | 'kpi'
   | 'kpi-column'
   | 'parameters'
+
+/** datatable only -- see PanelNode.highlightRules. */
+export interface DatatableHighlightRule {
+  id: string
+  mode: 'row' | 'column'
+  /** Field names; mode='column' uses only columns[0]. */
+  columns: string[]
+  direction: 'top' | 'bottom'
+  n: number
+  /** Key into datatableUtils.tsx's HIGHLIGHT_COLORS. */
+  color: string
+}
+
+/** datatable only -- see PanelNode.colorScaleRules. */
+export interface DatatableColorScaleRule {
+  id: string
+  mode: 'row' | 'column'
+  /** Field names; mode='column' uses only columns[0]. */
+  columns: string[]
+  scale: 'sequential' | 'diverging'
+  /** Key into datatableUtils.tsx's COLOR_SCALE_SCHEMES; unset/unknown -- its own default. */
+  scheme?: string
+}
 
 export interface PanelNode {
   id: string
@@ -526,7 +572,7 @@ export interface PanelNode {
   // --- container children: layout -> layout/tab/datatable/chart/pivot/plotly-chart/html/kpi; tab -> layout/datatable/chart/pivot/plotly-chart/html/kpi ---
   components?: PanelNode[]
   // --- datatable / chart / plotly-chart / kpi ---
-  /** PanelDatastoreRef.name this control is fed by. */
+  /** PanelDatastoreRef.name this control is fed by. plotly-chart only: legacy -- no longer settable via the property panel (a new chart authors `data`/`traceConfig` entirely with qualified "#datastoreName.column#" tokens instead), but still honored at render time for a chart saved before this, whose unqualified "#column#" tokens and/or `plotly-trace` children still resolve against it. */
   datastore?: string
   /** Rows per page; undefined/0 means no pagination (renders the whole result, capped for safety -- see DatatableControl). */
   pagination?: number
@@ -570,34 +616,36 @@ export interface PanelNode {
   treeIdField?: string
   treeParentField?: string
   /**
-   * datatable only -- field names (of this table's own columns) whose
-   * colorScale combine into one shared min/max range instead of each column
-   * scaling against just its own values -- e.g. several numeric columns
-   * meant to read on one comparable scale. A column not named here keeps
-   * scaling independently (the default); a named column still needs its own
-   * colorScale turned on (datatable-column's own field -- see its doc
-   * comment below) to actually render colored. Comma-separated field names
-   * in the editor.
+   * datatable treeRows only -- a field name (of this table's own data, not
+   * necessarily a visible column) whose value labels each tree node in the
+   * first column, in place of that column's own cell value. Blank -- the
+   * original behavior: the first column shows its own value, same as a
+   * non-tree table.
    */
-  colorScaleGroup?: string[]
+  treeLabelField?: string
   /**
-   * datatable only -- how color scaling is scoped. Unset -- "Column" (the
-   * original, pre-this-field behavior, never a stored literal): each colored
-   * column scales independently against its own values across the whole
-   * table, or shares a range with the rest of colorScaleGroup when set --
-   * entirely managed on each datatable-column's own Color scale field, with
-   * nothing to configure here. This is the backward-compatible default, so
-   * an already-saved panel with colorScaleMode unset keeps coloring exactly
-   * as before. 'row' scopes colorScaleGroup's shared min/max to just that
-   * row's own values across the group's columns instead (e.g. highlighting
-   * each row's own highest/lowest among a set of period columns, regardless
-   * of how rows compare to each other). 'none' is a table-wide override that
-   * suppresses all color scaling, even on a column with its own Color scale
-   * turned on.
+   * datatable only -- top/bottom-N cell highlighting rules (specs/datastore-decorator.md).
+   * Each rule is independent and `mode`-scoped: 'column' ranks every loaded row's value in
+   * `columns[0]` and solid-colors the top/bottom `n`; 'row' ranks just `columns` against each
+   * other within each row and colors that row's own top/bottom `n` among them. Multiple rules
+   * are allowed (e.g. one per column, or a mix of row/column rules); a cell matched by more than
+   * one rule takes the last matching rule's color. See datatableUtils.tsx's
+   * computeHighlightMatches/HIGHLIGHT_COLORS. Configured via its own dialog (DatatableDecoratorDialogs.tsx),
+   * not a flat property-panel field.
    */
-  colorScaleMode?: 'none' | 'row'
-  /** datatable only -- the low/mid/high palette every color-scaled column in this table uses (see datatableUtils.tsx's COLOR_SCALE_SCHEMES). Unset/unknown -- 'red-green', today's original fixed colors. */
-  colorScaleScheme?: string
+  highlightRules?: DatatableHighlightRule[]
+  /**
+   * datatable only -- gradient cell-shading rules (specs/datastore-decorator.md), replacing the
+   * old per-column `colorScale`/`colorScaleMin`/`colorScaleMax` and datatable-level
+   * `colorScaleGroup`/`colorScaleMode`/`colorScaleScheme` fields (removed; not auto-converted --
+   * an already-saved table using those simply stops coloring until an equivalent rule is added
+   * here). `mode='column'` computes one min/max across every loaded row for `columns[0]`;
+   * `mode='row'` computes a fresh min/max from just `columns`, within each row. A column matched
+   * by more than one rule uses the first matching rule. See datatableUtils.tsx's
+   * columnScaleDomain/rowScaleDomain/colorScaleRuleStyle. Configured via its own dialog
+   * (DatatableDecoratorDialogs.tsx), not a flat property-panel field.
+   */
+  colorScaleRules?: DatatableColorScaleRule[]
   chartType?: 'line' | 'bar' | 'pie'
   // --- pivot ---
   /** Extra "Grand Total" column per value pivot-column: each row's aggregate across every column-group. */
@@ -615,24 +663,6 @@ export interface PanelNode {
   dataFormat?: string
   /** dataType=number only -- abbreviates per thousand/million/billion (1234 -> "1.2k", 2500000000 -> "2.5b"), overriding dataFormat's pattern. */
   humanReadable?: boolean
-  /**
-   * datatable-column only -- persistently colors each cell's background by
-   * where its value falls in the column's range (Excel-style conditional
-   * formatting; distinct from signalOnUpdate's transient flash on a value
-   * *changing*). Works on any column whose values parse as numbers,
-   * regardless of dataType (a loosely-typed datastore often leaves dataType
-   * at the 'str' default even for numeric fields) -- except
-   * dataType=date/datetime (a date string like "2024-01-15" would parse to
-   * a meaningless 2024) or badge (categorical, not a range), which are
-   * never colorable. 'sequential' interpolates a fixed low->high color
-   * pair; 'diverging' adds a midpoint color, useful for a column centered
-   * on zero/a target. Unset/'none' -- no coloring. See the datatable node's
-   * own `colorScaleGroup` to combine several columns onto one shared range.
-   */
-  colorScale?: 'none' | 'sequential' | 'diverging'
-  /** colorScale only -- fixes the low/high end of the range instead of auto-computing it from the currently loaded rows. Either may be left unset to auto-compute just that end. */
-  colorScaleMin?: number
-  colorScaleMax?: number
   widthMin?: number
   widthMax?: number
   align?: 'left' | 'right' | 'middle'
@@ -642,6 +672,17 @@ export interface PanelNode {
   filterType?: 'text' | 'selector'
   /** datatable-column only -- CSS declarations ("color: gray; font-weight: bold") applied to every cell in the column, same free-form convention as kpi-column's headerStyle/bodyStyle/footerStyle (see utils/panelFormat.ts's parseCssText). */
   style?: string
+  /**
+   * datatable-column only -- treats this column's own value, per row, as CSS
+   * declarations applied to that row's <tr> instead of rendering it as a
+   * normal cell value (same parseCssText syntax as `style` above, e.g.
+   * "background-color: #fee; font-weight: bold"). A blank value for a given
+   * row does nothing -- that row renders unstyled. When more than one column
+   * has this set, the first one (column order) wins. Not applied under the
+   * datatable's own Transpose. Pair with `hidden` on this same column to
+   * keep the raw CSS text out of the rendered table.
+   */
+  useAsRowStyle?: boolean
   /**
    * datatable-column, datatable's own Transpose only -- when the datatable
    * is transposed, this column becomes one row, and this styles/sizes *that
@@ -711,6 +752,32 @@ export interface PanelNode {
    * built trace object above -- lets an author customize titles, colors,
    * axis formatting, legend position, etc. Declarative only -- JSON.parse
    * output (plain objects/arrays/primitives), never executed as code.
+   *
+   * `data`: the normal way to author a chart -- a hand-authored array of
+   * complete Plotly trace objects, each resolved exactly like a
+   * plotly-trace's own `traceConfig` (same `#column#`/`#datastoreName.column#`
+   * tokens, `${param}`, `series`/`seriesField`, type validation, heatmap/
+   * surface gridify). There's no bound `datastore` field for this control
+   * (see its own doc comment above) -- every value should be a qualified
+   * "#datastoreName.column#" token naming another panel datastore; an
+   * unqualified "#column#" token has no primary dataset to resolve against
+   * and silently becomes an empty array.
+   *
+   * `plotly-trace` child nodes are the other, equally-current way to author
+   * traces -- one node per trace, each node's own `traceConfig` resolved
+   * through the exact same engine as a `data` entry (qualified tokens work
+   * identically there). Pick whichever authoring style fits: one JSON array
+   * here, or separate tree nodes. When `data` is a non-empty array it
+   * *replaces* the trace-node-built array entirely for this chart -- the two
+   * are mutually exclusive per chart (JSON-wins) -- `traces[i]` (a deep-merge
+   * override applied on top of each built trace) only has meaning for the
+   * trace-node path, not for `data`.
+   *
+   * A chart saved before this control had `data` may also still have a
+   * bound `datastore` -- no longer settable via the property panel (see its
+   * own doc comment above), but still rendered exactly as before: an
+   * unqualified `#column#` token in a `plotly-trace` child's `traceConfig`
+   * (or, in principle, in `data`) resolves against it.
    */
   plotlyConfig?: unknown
   // --- plotly-trace (child of plotly-chart; its display name is `fieldDisplay`, `hidden` omits it from the plot) ---
@@ -719,15 +786,27 @@ export interface PanelNode {
    * JSON.parse output (plain objects/arrays/primitives, never executed as
    * code) -- any property, for any of the registered trace types ('bar',
    * 'box', 'candlestick', 'heatmap', 'histogram', 'pie', 'scatter',
-   * 'surface'; anything else falls back to 'scatter'). Two template
+   * 'sunburst', 'surface', 'treemap'; anything else falls back to 'scatter'). Two template
    * conventions, applied by PlotlyChartControl.tsx's resolveTraceValue:
    *   - A string value that's *only* "#columnName#" becomes a per-row array
    *     of that datastore column's raw value (numbers stay numbers) -- what
    *     every array-valued property uses: x, y, z, open/high/low/close,
-   *     labels, values, marker.size, marker.color, ...
+   *     labels, values, marker.size, marker.color, ... `columnName` may be
+   *     qualified with another datastore's name registered on this panel --
+   *     "#datastoreName.columnName#" -- to pull that column from that
+   *     datastore instead of this chart's own `datastore`; only treated this
+   *     way when the segment before the first dot exactly matches a
+   *     registered datastore name, otherwise it's a nested-field path within
+   *     this trace's own row as before (PlotlyChartControl.tsx's
+   *     collectCrossDatastoreNames/resolveTraceValue -- same disambiguation
+   *     rule in both). Accepted edge case: a datastore literally named the
+   *     same as an existing nested-field path's top-level key (e.g. a
+   *     datastore named "meta" alongside "#meta.symbol#" meaning this row's
+   *     own meta.symbol) now resolves as the datastore instead.
    *   - A string mixing "#columnName#" token(s) with other text becomes a
    *     per-row array of strings, each row's copy of the template filled
-   *     in -- for a formatted per-point text/hovertext.
+   *     in -- for a formatted per-point text/hovertext. Qualified names are
+   *     not supported in this mixed form.
    *   - Any other string gets ${param} substitution (unknown names left
    *     as-is) and stays a scalar -- type, mode, name, a literal color, ...
    * Two reserved top-level keys are read and stripped before the rest
@@ -749,12 +828,14 @@ export interface PanelNode {
    */
   traceConfig?: unknown
   /**
-   * plotly-trace: the Series Value/Series Column form fields -- filters this
-   * trace down to the rows whose `seriesField` column (default 'series')
-   * equals `series`, for splitting one dataset into multiple traces without
-   * writing `series`/`seriesField` into Trace config JSON by hand (see
-   * traceConfig's own doc comment above; JSON wins if it sets either).
-   * `series` may reference ${param}.
+   * plotly-trace, legacy only -- no longer editable via the property panel
+   * (the old separate Series Value/Series Column fields were removed as
+   * redundant with Trace config's own "series"/"seriesField" reserved keys,
+   * which are the only way to set this now); still read as a fallback when
+   * traceConfig doesn't set either, so an already-saved trace that used
+   * these two fields keeps filtering identically. Filters this trace down
+   * to the rows whose `seriesField` column (default 'series') equals
+   * `series`. `series` may reference ${param}.
    */
   series?: string
   seriesField?: string

@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input'
 import type { DataGridFeatures } from '../reui/data-grid/data-grid'
 import { DataGridColumnHeader } from '../reui/data-grid/data-grid-column-header'
 import { DataGridTableRowExpand } from '../reui/data-grid/data-grid-table'
-import type { PanelNode } from '../../api/types'
+import type { DatatableColorScaleRule, DatatableHighlightRule, PanelNode } from '../../api/types'
 import { formatValue, getFieldValue, parseCssText } from '../../utils/panelFormat'
 import { aggregate } from '../../utils/pivot'
 
@@ -176,6 +176,15 @@ function renderCellContent(value: unknown, col: PanelNode) {
 interface BuildColumnsOptions {
   /** First column additionally renders the tree expand/collapse chevron. */
   treeToggle?: boolean
+  /**
+   * Tree rows only -- PanelNode.treeLabelField. When set, the tree-toggle
+   * cell (the first column, see treeToggle above) shows this field's own
+   * value instead of the first column's own cell value, so a column chosen
+   * for its position (or hidden entirely) doesn't have to double as the
+   * node's own id just to be first. Unset -- the original behavior, the
+   * first column's own value.
+   */
+  treeLabelField?: string
   /** Called when a cell in a `parameter`-linked column is clicked. */
   onLinkedCellClick?: (col: PanelNode, value: unknown, row: DatatableRow) => void
   /** The datatable's own "Filter" toggle -- a column only gets a header filter when this AND its own filterType are both set. */
@@ -184,14 +193,12 @@ interface BuildColumnsOptions {
   changedCells?: Map<string, SignalDirection>
   /** Resolved from PanelNode.signalOnUpdate (its legacy `true` already normalized to 'neutral' by the caller) -- which color a flashing cell's direction maps to. Only meaningful when changedCells is set. */
   signalMode?: SignalMode
-  /** Per-column colorScale domain, from DatatableControl's own useMemo -- see colorScaleStyle. Unset/Column mode only (colorScaleMode below) -- ignored in row and none modes. */
-  colorScaleDomains?: ColorScaleDomains
-  /** PanelNode.colorScaleMode -- unset (Column mode: DatatableControl's colorScaleDomains, shared across every loaded row), 'row' (rowColorScaleDomain, scoped to just that row's own values), or 'none' (no color scaling at all, regardless of any column's own Color scale). */
-  colorScaleMode?: 'none' | 'row'
-  /** PanelNode.colorScaleGroup, raw (not yet bucketed) -- only consulted in row mode; see rowColorScaleDomain. */
-  colorScaleGroupFields?: string[]
-  /** PanelNode.colorScaleScheme -- which COLOR_SCALE_SCHEMES palette every color-scaled column in this table uses. */
-  colorScaleScheme?: string
+  /** `` `${rowId}::${field}` -> solid highlight color ``, from DatatableControl's own useMemo -- see computeHighlightMatches. Checked before colorScaleRules below; a matched cell's highlight color always wins. */
+  highlightMatches?: Map<string, string>
+  /** PanelNode.colorScaleRules -- the first rule whose `columns` includes a given cell's field applies to it; see colorScaleRuleStyle. */
+  colorScaleRules?: DatatableColorScaleRule[]
+  /** mode='column' colorScaleRules' domains, by rule id, from DatatableControl's own useMemo -- see columnScaleDomain. mode='row' rules compute their domain per cell instead (rowScaleDomain), not stored here. */
+  colorScaleColumnDomains?: ColorScaleDomains
   /** PanelNode.headerStyle -- CSS text applied to every column header cell. */
   headerStyle?: string
 }
@@ -204,10 +211,15 @@ function signalFlashClass(direction: SignalDirection, signalMode: SignalMode): s
   return green ? 'bg-success/30' : 'bg-destructive/30'
 }
 
-/** A column's `colorScale` min/max, computed once per render -- see DatatableControl.tsx's own colorScaleDomains useMemo. */
+/** A DatatableColorScaleRule's min/max, computed once per render -- see columnScaleDomain/rowScaleDomain below. */
 export interface ColorScaleDomain {
   min: number
   max: number
+}
+
+/** Shared by every function below that needs a cell's raw value as a number -- non-numeric/unparseable values become NaN, filtered out by the Number.isFinite checks at each call site. */
+function toNumber(raw: unknown): number {
+  return typeof raw === 'number' ? raw : parseFloat(String(raw))
 }
 
 type RGB = [number, number, number]
@@ -220,14 +232,14 @@ type RGB = [number, number, number]
  * directional modes already use (--color-destructive/--color-success), so
  * a table mixing both features reads consistently.
  */
-const COLOR_SCALE_SCHEMES: Record<string, { low: RGB; mid: RGB; high: RGB }> = {
+export const COLOR_SCALE_SCHEMES: Record<string, { low: RGB; mid: RGB; high: RGB }> = {
   'red-green': { low: [220, 38, 38], mid: [234, 179, 8], high: [16, 185, 129] }, // destructive -> amber-500 -> emerald-500 (--color-success)
   'green-red': { low: [16, 185, 129], mid: [234, 179, 8], high: [220, 38, 38] }, // same triple, inverted -- for a column where "high" is the bad end
   'blue-red': { low: [37, 99, 235], mid: [228, 228, 231], high: [220, 38, 38] }, // blue-600 -> zinc-200 -> red-600, classic diverging
   'purple-orange': { low: [124, 58, 237], mid: [228, 228, 231], high: [234, 88, 12] }, // violet-600 -> zinc-200 -> orange-600
   grayscale: { low: [212, 212, 216], mid: [113, 113, 122], high: [39, 39, 42] }, // zinc-300 -> zinc-500 -> zinc-800
 }
-const DEFAULT_COLOR_SCALE_SCHEME = 'red-green'
+export const DEFAULT_COLOR_SCALE_SCHEME = 'red-green'
 
 function lerpRgb(a: RGB, b: RGB, t: number): string {
   const r = Math.round(a[0] + (b[0] - a[0]) * t)
@@ -237,14 +249,15 @@ function lerpRgb(a: RGB, b: RGB, t: number): string {
 }
 
 /**
- * colorScale parses a cell's raw value with parseFloat regardless of the
- * column's own `dataType` label (that field only drives *display*
- * formatting elsewhere -- a column left at the default 'str' with genuinely
- * numeric values, e.g. from a loosely-typed datastore, is exactly as
- * colorable as one explicitly marked 'number'). The one thing this guards
- * against: 'date'/'datetime' values like "2024-01-15" parseFloat to 2024 --
- * a real number, just a meaningless one to scale against -- and 'badge' is
- * categorical, not a range. Those three are excluded; everything else
+ * Both decorator features (Highlight, Color Scale) parse a cell's raw value
+ * with parseFloat regardless of the column's own `dataType` label (that
+ * field only drives *display* formatting elsewhere -- a column left at the
+ * default 'str' with genuinely numeric values, e.g. from a loosely-typed
+ * datastore, is exactly as usable as one explicitly marked 'number'). The
+ * one thing this guards against: 'date'/'datetime' values like
+ * "2024-01-15" parseFloat to 2024 -- a real number, just a meaningless one
+ * to rank/scale against -- and 'badge' is categorical, not a range. Those
+ * three are excluded from both features' column pickers; everything else
  * (unset, 'str', 'number') is eligible, gated for real by whether a given
  * value parses as finite.
  */
@@ -253,77 +266,102 @@ export function isColorScaleEligibleDataType(dataType: PanelNode['dataType']): b
 }
 
 /**
- * Persistent cell background for PanelNode.colorScale -- undefined (no
- * color) when the scale is off, the column's dataType can't be scaled (see
- * isColorScaleEligibleDataType), the value doesn't parse as a finite
- * number, or `domain` is degenerate (min===max: nothing to scale against,
- * e.g. every loaded row has the same value, or there's only one row).
- * 'sequential' interpolates low->high across the whole domain; 'diverging'
- * interpolates low->mid over the bottom half and mid->high over the top
- * half. `schemeName` is PanelNode.colorScaleScheme (datatable-level, so the
- * same for every column in the table) -- unset or not a known
- * COLOR_SCALE_SCHEMES key both resolve to DEFAULT_COLOR_SCALE_SCHEME, so an
- * already-saved panel with nothing set reproduces its original colors.
+ * Persistent cell background for one DatatableColorScaleRule -- undefined
+ * (no color) when the value doesn't parse as a finite number, or `domain`
+ * is degenerate/absent (min===max: nothing to scale against, e.g. every
+ * loaded row has the same value, or there's only one row). 'sequential'
+ * interpolates low->high across the whole domain; 'diverging' interpolates
+ * low->mid over the bottom half and mid->high over the top half.
+ * `rule.scheme` unset or not a known COLOR_SCALE_SCHEMES key both resolve
+ * to DEFAULT_COLOR_SCALE_SCHEME.
  */
-function colorScaleStyle(value: unknown, col: PanelNode, domain: ColorScaleDomain | undefined, schemeName: string | undefined): CSSProperties | undefined {
-  if (!col.colorScale || col.colorScale === 'none' || !isColorScaleEligibleDataType(col.dataType) || !domain) return undefined
-  const num = typeof value === 'number' ? value : parseFloat(String(value))
+export function colorScaleRuleStyle(value: unknown, rule: DatatableColorScaleRule, domain: ColorScaleDomain | undefined): CSSProperties | undefined {
+  if (!domain) return undefined
+  const num = toNumber(value)
   if (!Number.isFinite(num) || domain.min === domain.max) return undefined
   const t = Math.min(1, Math.max(0, (num - domain.min) / (domain.max - domain.min)))
-  const scheme = (schemeName && COLOR_SCALE_SCHEMES[schemeName]) || COLOR_SCALE_SCHEMES[DEFAULT_COLOR_SCALE_SCHEME]
-  if (col.colorScale === 'sequential') return { backgroundColor: lerpRgb(scheme.low, scheme.high, t) }
+  const scheme = (rule.scheme && COLOR_SCALE_SCHEMES[rule.scheme]) || COLOR_SCALE_SCHEMES[DEFAULT_COLOR_SCALE_SCHEME]
+  if (rule.scale === 'sequential') return { backgroundColor: lerpRgb(scheme.low, scheme.high, t) }
   return { backgroundColor: t < 0.5 ? lerpRgb(scheme.low, scheme.mid, t * 2) : lerpRgb(scheme.mid, scheme.high, (t - 0.5) * 2) }
 }
 
-/** Column id -> its colorScale domain, from DatatableControl's own useMemo -- absent/no entry means that column isn't color-scaled (or has no domain to scale against yet). */
+/** Rule id -> its mode='column' domain, from DatatableControl's own useMemo -- absent/no entry means that rule has no domain to scale against yet (e.g. no numeric rows loaded). mode='row' rules aren't stored here -- see rowScaleDomain, computed per cell instead. */
 export type ColorScaleDomains = Map<string, ColorScaleDomain>
 
-/** Shared bucket key for every column named in the datatable's own `colorScaleGroup` list -- never collides with a real column id (editor-assigned, never starting with "__"). */
-const COLOR_SCALE_GROUP_KEY = '__colorScaleGroup__'
-
-/**
- * Groups color-scaled columns for domain-sharing purposes (DatatableControl's
- * colorScaleDomains useMemo) -- a datatable-level setting (`colorScaleGroup`
- * on the datatable node itself, not the column) names which of its columns'
- * fields combine into one shared min/max range. A column not named there
- * falls back to its own id, i.e. a "group" of just itself, which is exactly
- * today's (pre-grouping) per-column behavior.
- */
-export function colorScaleGroupKey(col: PanelNode, groupFields: string[] | undefined): string {
-  if (col.field && groupFields?.includes(col.field)) return COLOR_SCALE_GROUP_KEY
-  return col.id
-}
-
-/**
- * PanelNode.colorScaleMode='row' counterpart to DatatableControl's own
- * table-wide colorScaleDomains useMemo: instead of one shared min/max
- * computed once across every loaded row, this computes a fresh one for just
- * `rowData`, from whichever of `cols` share `col`'s colorScaleGroup bucket
- * (same membership rule as colorScaleGroupKey -- a column not listed in
- * groupFields scales alone, against just its own value in this row, which is
- * always a degenerate min===max domain, i.e. never colored; row mode only
- * does something for columns actually named in the group). Only sibling
- * columns with their own colorScale turned on (and an eligible dataType)
- * count as members, mirroring colorScaleDomains' own filter -- a listed-but-
- * uncolored sibling's value doesn't skew the range of the columns that *are*
- * colored.
- */
-export function rowColorScaleDomain(col: PanelNode, cols: PanelNode[], groupFields: string[] | undefined, rowData: DatatableRow): ColorScaleDomain | undefined {
-  if (!col.field) return undefined
-  const members =
-    groupFields?.includes(col.field)
-      ? cols.filter((c) => c.field && groupFields.includes(c.field) && c.colorScale && c.colorScale !== 'none' && isColorScaleEligibleDataType(c.dataType))
-      : [col]
+/** DatatableColorScaleRule mode='column' -- min/max across every loaded row for `rule.columns[0]`, computed once (DatatableControl's own useMemo), not per cell. */
+export function columnScaleDomain(rule: DatatableColorScaleRule, rows: DatatableRow[]): ColorScaleDomain | undefined {
+  const field = rule.columns[0]
+  if (!field) return undefined
   let min = Infinity
   let max = -Infinity
-  for (const c of members) {
-    const raw = getFieldValue(rowData, c.field!)
-    const num = typeof raw === 'number' ? raw : parseFloat(String(raw))
+  for (const row of rows) {
+    const num = toNumber(getFieldValue(row, field))
     if (!Number.isFinite(num)) continue
     if (num < min) min = num
     if (num > max) max = num
   }
   return Number.isFinite(min) && Number.isFinite(max) ? { min, max } : undefined
+}
+
+/** DatatableColorScaleRule mode='row' -- min/max across just `rule.columns`, within one row (recomputed per row -- there's no single shared domain to cache across rows). */
+export function rowScaleDomain(rule: DatatableColorScaleRule, rowData: DatatableRow): ColorScaleDomain | undefined {
+  let min = Infinity
+  let max = -Infinity
+  for (const field of rule.columns) {
+    const num = toNumber(getFieldValue(rowData, field))
+    if (!Number.isFinite(num)) continue
+    if (num < min) min = num
+    if (num > max) max = num
+  }
+  return Number.isFinite(min) && Number.isFinite(max) ? { min, max } : undefined
+}
+
+/**
+ * Named solid highlight colors (DatatableHighlightRule.color), same 0.35-alpha
+ * convention as lerpRgb's gradient output so a highlighted cell and a
+ * color-scaled one read consistently against each other.
+ */
+export const HIGHLIGHT_COLORS: Record<string, string> = {
+  green: 'rgb(16 185 129 / 0.35)',
+  yellow: 'rgb(234 179 8 / 0.35)',
+  red: 'rgb(220 38 38 / 0.35)',
+  blue: 'rgb(37 99 235 / 0.35)',
+  orange: 'rgb(234 88 12 / 0.35)',
+}
+export const DEFAULT_HIGHLIGHT_COLOR = 'yellow'
+
+/**
+ * `` `${rowId}::${field}` -> solid highlight color `` for every matched cell,
+ * across every DatatableHighlightRule -- computed once (DatatableControl's
+ * own useMemo), looked up per cell in buildColumns. mode='column' ranks every
+ * loaded row's value in `rule.columns[0]` and keeps the top/bottom `n`.
+ * mode='row' ranks just `rule.columns` against each other within each row,
+ * and keeps that row's own top/bottom `n` among them. A cell matched by more
+ * than one rule takes the last matching rule's color (rules later in the
+ * array are checked last and overwrite the map entry).
+ */
+export function computeHighlightMatches(rules: DatatableHighlightRule[], rows: DatatableRow[]): Map<string, string> {
+  const matches = new Map<string, string>()
+  for (const rule of rules) {
+    const color = HIGHLIGHT_COLORS[rule.color] ?? HIGHLIGHT_COLORS[DEFAULT_HIGHLIGHT_COLOR]
+    const n = Math.max(0, rule.n)
+    if (rule.mode === 'column') {
+      const field = rule.columns[0]
+      if (!field) continue
+      const ranked = rows
+        .map((row) => ({ row, num: toNumber(getFieldValue(row, field)) }))
+        .filter((v) => Number.isFinite(v.num))
+      ranked.sort((a, b) => (rule.direction === 'top' ? b.num - a.num : a.num - b.num))
+      for (const { row } of ranked.slice(0, n)) matches.set(`${row.id}::${field}`, color)
+    } else {
+      for (const row of rows) {
+        const ranked = rule.columns.map((field) => ({ field, num: toNumber(getFieldValue(row, field)) })).filter((v) => Number.isFinite(v.num))
+        ranked.sort((a, b) => (rule.direction === 'top' ? b.num - a.num : a.num - b.num))
+        for (const { field } of ranked.slice(0, n)) matches.set(`${row.id}::${field}`, color)
+      }
+    }
+  }
+  return matches
 }
 
 /**
@@ -485,7 +523,9 @@ export function buildColumns<TData extends DatatableRow = DatatableRow>(
           options?.treeToggle && index === 0 ? (
             <span className="inline-flex items-center gap-1">
               <DataGridTableRowExpand row={row} />
-              {content}
+              {options?.treeLabelField
+                ? formatValue(getFieldValue(row.original as DatatableRow, options.treeLabelField), undefined, undefined)
+                : content}
             </span>
           ) : (
             content
@@ -502,18 +542,24 @@ export function buildColumns<TData extends DatatableRow = DatatableRow>(
         // rather than fully transparent).
         const signalEnabled = options?.changedCells !== undefined
         const direction = options?.changedCells?.get(`${(row.original as DatatableRow).id}::${path}`)
-        // A color scale is a persistent inline background, which would
-        // otherwise always sit on top of (and hide) the flash's own
-        // background class -- skip it for the instant a cell is actually
-        // flashing so the flash still shows, reverting to the scale color
-        // once diffChangedCells' timeout clears.
-        const domain =
-          options?.colorScaleMode === 'none'
-            ? undefined
-            : options?.colorScaleMode === 'row'
-              ? rowColorScaleDomain(col, cols, options.colorScaleGroupFields, row.original as DatatableRow)
-              : options?.colorScaleDomains?.get(col.id)
-        const scaleStyle = direction ? undefined : colorScaleStyle(value, col, domain, options?.colorScaleScheme)
+        // A highlight/color-scale cell is a persistent inline background,
+        // which would otherwise always sit on top of (and hide) the flash's
+        // own background class -- skip it for the instant a cell is actually
+        // flashing so the flash still shows, reverting to the highlight/
+        // scale color once diffChangedCells' timeout clears.
+        const highlightColor = options?.highlightMatches?.get(`${(row.original as DatatableRow).id}::${path}`)
+        const matchedScaleRule = highlightColor ? undefined : options?.colorScaleRules?.find((r) => r.columns.includes(path))
+        const scaleStyle = direction
+          ? undefined
+          : highlightColor
+            ? { backgroundColor: highlightColor }
+            : matchedScaleRule
+              ? colorScaleRuleStyle(
+                  value,
+                  matchedScaleRule,
+                  matchedScaleRule.mode === 'row' ? rowScaleDomain(matchedScaleRule, row.original as DatatableRow) : options?.colorScaleColumnDomains?.get(matchedScaleRule.id),
+                )
+              : undefined
         const needsColorBox = signalEnabled || !!scaleStyle
         const colorBoxClass = needsColorBox
           ? `block w-full transition-colors duration-1000 ${direction ? signalFlashClass(direction, options?.signalMode ?? 'neutral') : ''}`

@@ -17,12 +17,13 @@ import { cn } from '@/lib/utils'
 import { dataGridFeatures, type DataGridFeatures } from '../reui/data-grid/data-grid'
 import { DataGridColumnHeader } from '../reui/data-grid/data-grid-column-header'
 import { api } from '../../api/client'
-import type { DataConnection, Datastore, DatastorePreviewResult, PanelDatastoreRef, RendererType, Role } from '../../api/types'
+import type { DataConnection, Datastore, DatastorePreviewResult, PanelDatastoreRef, PostprocessorOp, RendererType, Role } from '../../api/types'
 import { localDatastoresPayload } from '../../utils/localDatastores'
 import { discoverAllParams } from '../../utils/sqlParams'
 import { newId } from '../editor/panelTree'
 import { RoleMultiSelect } from './RoleMultiSelect'
 import { DatastorePreviewPanel } from './DatastorePreviewPanel'
+import { PostprocessorFields } from './PostprocessorFields'
 import { SerializedDataFields, type DatastoreRefOption } from './SerializedDataFields'
 import { ManagerGrid, managerGridInitialState } from './ManagerGrid'
 
@@ -113,7 +114,7 @@ export function DatastoreDialog({
 }: Props) {
   const isEdit = initial !== null
   const isLocal = scope === 'local'
-  const [tab, setTab] = useState<'edit' | 'dataflow' | 'permissions' | 'preview'>(initialTab)
+  const [tab, setTab] = useState<'edit' | 'dataflow' | 'permissions' | 'postprocessor' | 'preview'>(initialTab)
   const [id, setId] = useState(initial?.id ?? '')
   const [sourceType, setSourceType] = useState<Datastore['source_type']>(initial?.source_type ?? 'query')
   const [connection, setConnection] = useState(initial?.connection ?? '')
@@ -153,6 +154,8 @@ export function DatastoreDialog({
     Object.fromEntries(Object.entries(initial?.default_params ?? {}).map(([k, v]) => [k, String(v)])),
   )
   const [paramsOpen, setParamsOpen] = useState(false)
+  const [postprocessorEnabled, setPostprocessorEnabled] = useState(initial?.postprocessor_enabled ?? false)
+  const [postprocessorOps, setPostprocessorOps] = useState<PostprocessorOp[]>(initial?.postprocessor_ops ?? [])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [allowedRoles, setAllowedRoles] = useState<number[]>(initial?.allowed_roles ?? [])
@@ -339,6 +342,8 @@ export function DatastoreDialog({
     renderer_config: sourceType === 'serialized' ? rendererConfig : {},
     source_datastore: sourceType === 'serialized' && accessType === 'datastore' ? sourceDatastore : '',
     default_params: defaultParams,
+    postprocessor_enabled: postprocessorEnabled,
+    postprocessor_ops: postprocessorOps,
     // Push is only ever meaningful for serialized datastores using the JSON
     // renderer (enforced again server-side in DatastoreSerializer.validate)
     // -- force back to 'none' if the renderer was changed away from that
@@ -387,6 +392,8 @@ export function DatastoreDialog({
     source_datastore: sourceType === 'serialized' && accessType === 'datastore' ? sourceDatastore : undefined,
     source_datastore_scope: sourceType === 'serialized' && accessType === 'datastore' ? sourceDatastoreScope : undefined,
     default_params: defaultParams,
+    postprocessor_enabled: postprocessorEnabled,
+    postprocessor_ops: postprocessorOps,
   })
 
   const handleSave = async () => {
@@ -431,13 +438,14 @@ export function DatastoreDialog({
         </DialogHeader>
         <Tabs
           value={tab}
-          onValueChange={(v) => setTab(v as 'edit' | 'dataflow' | 'permissions' | 'preview')}
+          onValueChange={(v) => setTab(v as 'edit' | 'dataflow' | 'permissions' | 'postprocessor' | 'preview')}
           className="min-h-0 min-w-0 flex-1 gap-3"
         >
           <TabsList variant="line">
             <TabsTrigger value="edit">Configuration</TabsTrigger>
             {sourceType === 'serialized' && <TabsTrigger value="dataflow">Data Flow</TabsTrigger>}
             {!isLocal && <TabsTrigger value="permissions">Permissions</TabsTrigger>}
+            <TabsTrigger value="postprocessor">Post-Processor</TabsTrigger>
             <TabsTrigger value="preview">Preview</TabsTrigger>
           </TabsList>
 
@@ -686,6 +694,15 @@ export function DatastoreDialog({
               />
             </TabsContent>
           )}
+
+          <TabsContent value="postprocessor" className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto py-1">
+            <PostprocessorFields
+              enabled={postprocessorEnabled}
+              onEnabledChange={setPostprocessorEnabled}
+              ops={postprocessorOps}
+              onOpsChange={setPostprocessorOps}
+            />
+          </TabsContent>
 
           <TabsContent value="preview" className="flex min-h-0 min-w-0 flex-1 flex-col">
             <DatastorePreviewPanel
