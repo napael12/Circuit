@@ -709,12 +709,64 @@ export function buildTransposedColumns<TData extends DatatableRow = DatatableRow
   return [labelCol, ...valueCols]
 }
 
-export type TotalExpression =NonNullable<PanelNode['totalExpession']>
+export type TotalExpression = NonNullable<PanelNode['totalExpession']>
 
-export function computeTotal(rows: DatatableRow[], field: string, expr: TotalExpression): number | null {
-  const values = rows.map((r) => Number(getFieldValue(r, field))).filter((n) => !Number.isNaN(n))
+/**
+ * specs/totals-function.md -- a totals-row expression is a single call,
+ * `name` or `name(arg)`, where `arg` is either a number literal (a record
+ * count) or another call of the same shape, e.g. `sum(max(abs(10)))`.
+ */
+interface TotalExprNode {
+  name: string
+  arg?: number | TotalExprNode
+}
+
+/** Whole-column (or whole-selection) reducers -- valid with no argument, and as the outermost wrapper of a chain. */
+const TOTAL_AGGREGATES = new Set(['sum', 'avg', 'min', 'max', 'stdev', 'median', 'count', 'count_distinct', 'variance', 'mode'])
+
+function parseTotalExpr(input: string): TotalExprNode {
+  const s = input.trim()
+  let i = 0
+  const fail = (message: string) => {
+    throw new Error(`${message} (position ${i})`)
+  }
+  const skipSpace = () => {
+    while (i < s.length && /\s/.test(s[i])) i++
+  }
+  const parseCall = (): TotalExprNode => {
+    skipSpace()
+    const nameStart = i
+    while (i < s.length && /[A-Za-z_]/.test(s[i])) i++
+    const name = s.slice(nameStart, i).toLowerCase()
+    if (!name) fail('expected a function name')
+    skipSpace()
+    if (s[i] !== '(') return { name }
+    i++ // consume '('
+    skipSpace()
+    let arg: number | TotalExprNode
+    if (/[0-9]/.test(s[i])) {
+      const numStart = i
+      while (i < s.length && /[0-9.]/.test(s[i])) i++
+      arg = Number(s.slice(numStart, i))
+      if (Number.isNaN(arg)) fail('invalid number')
+    } else {
+      arg = parseCall()
+    }
+    skipSpace()
+    if (s[i] !== ')') fail('expected ")"')
+    i++ // consume ')'
+    return { name, arg }
+  }
+  const node = parseCall()
+  skipSpace()
+  if (i !== s.length) fail('unexpected trailing text')
+  return node
+}
+
+function reduceTotalAggregate(name: string, values: number[]): number | null {
+  if (name === 'count') return values.length
   if (values.length === 0) return null
-  switch (expr) {
+  switch (name) {
     case 'sum':
       return values.reduce((a, b) => a + b, 0)
     case 'avg':
@@ -723,8 +775,87 @@ export function computeTotal(rows: DatatableRow[], field: string, expr: TotalExp
       return Math.min(...values)
     case 'max':
       return Math.max(...values)
+    case 'count_distinct':
+      return new Set(values).size
+    case 'median': {
+      const sorted = [...values].sort((a, b) => a - b)
+      const mid = Math.floor(sorted.length / 2)
+      return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid]
+    }
+    case 'variance': {
+      // Population variance (divide by N, not N-1) -- avoids an undefined
+      // result for a single-record selection, and nothing downstream needs
+      // the sample/population distinction.
+      const mean = values.reduce((a, b) => a + b, 0) / values.length
+      return values.reduce((a, b) => a + (b - mean) ** 2, 0) / values.length
+    }
+    case 'stdev': {
+      const variance = reduceTotalAggregate('variance', values)
+      return variance === null ? null : Math.sqrt(variance)
+    }
+    case 'mode': {
+      const counts = new Map<number, number>()
+      for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1)
+      let best: number | null = null
+      let bestCount = 0
+      for (const [v, c] of counts) {
+        if (c > bestCount || (c === bestCount && (best === null || v < best))) {
+          best = v
+          bestCount = c
+        }
+      }
+      return best
+    }
     default:
       return null
+  }
+}
+
+/**
+ * Evaluates one node against `values` (the full column, or -- recursively
+ * -- an already-selected sub-list), returning either a reduced scalar or a
+ * still-unreduced list for an enclosing aggregate to finish off.
+ *
+ * `min(N)`/`max(N)` select the N lowest/highest raw values; `abs(N)`
+ * selects the N values of largest magnitude and returns their absolute
+ * values (so `sum(max(abs(10)))` reads as "sum the absolute value of the
+ * top 10 items" per the spec). Wrapping a selection in `min`/`max` (e.g.
+ * `max(abs(10))` above) is a no-op passthrough -- the selection was already
+ * made by the inner call -- so only the outermost aggregate actually
+ * reduces it.
+ */
+function evalTotalExpr(node: TotalExprNode, values: number[]): { list: number[] } | { scalar: number | null } {
+  if (node.arg === undefined) {
+    if (!TOTAL_AGGREGATES.has(node.name)) throw new Error(`"${node.name}" needs an argument`)
+    return { scalar: reduceTotalAggregate(node.name, values) }
+  }
+  if (typeof node.arg === 'number') {
+    const n = Math.max(0, Math.floor(node.arg))
+    if (node.name === 'min') return { list: [...values].sort((a, b) => a - b).slice(0, n) }
+    if (node.name === 'max') return { list: [...values].sort((a, b) => b - a).slice(0, n) }
+    if (node.name === 'abs') return { list: [...values].sort((a, b) => Math.abs(b) - Math.abs(a)).slice(0, n).map(Math.abs) }
+    throw new Error(`"${node.name}(N)" is not supported -- use min/max/abs to select records first`)
+  }
+  const inner = evalTotalExpr(node.arg, values)
+  const list = 'list' in inner ? inner.list : inner.scalar === null ? [] : [inner.scalar]
+  if (node.name === 'abs') return { list: list.map(Math.abs) }
+  if (node.name === 'min' || node.name === 'max') return { list } // passthrough -- see doc comment above
+  if (!TOTAL_AGGREGATES.has(node.name)) throw new Error(`unknown function "${node.name}"`)
+  return { scalar: reduceTotalAggregate(node.name, list) }
+}
+
+export function computeTotal(rows: DatatableRow[], field: string, expr: TotalExpression): number | null {
+  if (!expr || !expr.trim()) return null
+  const values = rows.map((r) => Number(getFieldValue(r, field))).filter((n) => !Number.isNaN(n))
+  if (values.length === 0) return null
+  try {
+    const result = evalTotalExpr(parseTotalExpr(expr), values)
+    // A chain left bare at the top level (e.g. typing "min(5)" instead of
+    // "sum(min(5))") resolves to a selection, not a reduction -- sum it,
+    // the least-surprising default for a cell that must show one number.
+    return 'scalar' in result ? result.scalar : result.list.reduce((a, b) => a + b, 0)
+  } catch {
+    return null
   }
 }
 

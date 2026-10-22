@@ -694,7 +694,20 @@ export interface PanelNode {
   transposeHeaderStyle?: string
   /** datatable-column, datatable's own Transpose only -- min width (px) of this column's own label cell when transposed. Its text always wraps rather than clipping. */
   transposeHeaderMinWidth?: number
-  totalExpession?: 'sum' | 'avg' | 'min' | 'max'
+  /**
+   * datatable-column only -- a free-text expression aggregating this
+   * column's values for the totals row (specs/totals-function.md). A bare
+   * name (`sum`, `avg`, `min`, `max`, `stdev`, `median`, `count`,
+   * `count_distinct`, `variance`, `mode`) aggregates the whole column.
+   * `min(N)`/`max(N)` select the N lowest/highest raw values and
+   * `abs(N)` the N values with the largest magnitude (as absolute
+   * values); wrapping one of those in an aggregate reduces the selection
+   * instead of the whole column, e.g. `sum(min(5))` sums the 5 lowest
+   * records and `sum(max(abs(10)))` sums the absolute value of the 10
+   * largest-magnitude records. See datatableUtils.ts's parseTotalExpr/
+   * evalTotalExpr for the exact grammar.
+   */
+  totalExpession?: string
   /**
    * datatable-column only -- literal text (e.g. "Total:") shown in this
    * column's own totals-row cell, wherever totalsPosition renders it.

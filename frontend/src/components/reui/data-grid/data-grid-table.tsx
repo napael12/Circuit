@@ -988,7 +988,16 @@ function DataGridTableHeadRowCellResize<TData extends object>({
         onMouseDown: handleMouseDown,
         onTouchStart: handleTouchStart,
         className: cn(
-          "absolute top-0 h-full cursor-col-resize user-select-none touch-none z-10 flex",
+          // inset-y-0 (top+bottom), not h-full: `height: 100%` never resolves
+          // inside a <th> -- a table cell's rendered height comes from the
+          // table's row-sizing algorithm, not a CSS-specified height, so a
+          // percentage-height absolutely-positioned child collapses to 0
+          // regardless of the cell's own h-10/content-driven height. That
+          // left this handle occupying zero vertical space -- present in the
+          // DOM, never actually clickable/draggable. top+bottom offsets are
+          // computed directly from the containing block's padding edges and
+          // don't have this restriction.
+          "absolute inset-y-0 cursor-col-resize user-select-none touch-none z-10 flex",
           isLastVisibleColumn
             ? "end-0 w-5 justify-end before:hidden"
             : isPinned

@@ -41,14 +41,50 @@ function defaultOp(type: PostprocessorOp['type']): PostprocessorOp {
 }
 
 /** "a, b, c" <-> ["a", "b", "c"] -- the free-text convention this dialog already
- * uses throughout (no live-schema column pickers -- see plan's "open UI choice"). */
+ * uses throughout (no live-schema column pickers -- see plan's "open UI choice").
+ * A column name that itself contains a comma can be wrapped in double quotes
+ * (CSV-style, "" to escape a literal quote), e.g. `"City, State", revenue`. */
+function parseList(input: string): string[] {
+  const out: string[] = []
+  let current = ''
+  let inQuotes = false
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i]
+    if (inQuotes) {
+      if (ch === '"') {
+        if (input[i + 1] === '"') {
+          current += '"'
+          i++
+        } else {
+          inQuotes = false
+        }
+      } else {
+        current += ch
+      }
+    } else if (ch === '"' && current.trim() === '') {
+      inQuotes = true
+    } else if (ch === ',') {
+      out.push(current.trim())
+      current = ''
+    } else {
+      current += ch
+    }
+  }
+  out.push(current.trim())
+  return out.map((s) => s.trim()).filter(Boolean)
+}
+
+function formatList(values: string[]): string {
+  return values.map((v) => (v.includes(',') ? `"${v.replace(/"/g, '""')}"` : v)).join(', ')
+}
+
 function listField(value: string[], onChange: (next: string[]) => void, placeholder: string, disabled: boolean) {
   return (
     <Input
       placeholder={placeholder}
-      value={value.join(', ')}
+      value={formatList(value)}
       disabled={disabled}
-      onChange={(e) => onChange(e.target.value.split(',').map((s) => s.trim()).filter(Boolean))}
+      onChange={(e) => onChange(parseList(e.target.value))}
       className={cn(h, 'font-mono')}
     />
   )
@@ -104,7 +140,7 @@ function StepEditor({
 
   if (op.type === 'drop') {
     return (
-      <Field label="Columns to drop" helperText="Comma-separated">
+      <Field label="Columns to drop" helperText="Comma-separated; quote a name containing a comma">
         {listField(op.columns, (columns) => onChange({ ...op, columns }), 'e.g. tagline, homepage', disabled)}
       </Field>
     )
@@ -113,7 +149,7 @@ function StepEditor({
   if (op.type === 'sort') {
     return (
       <div className="flex items-end gap-2">
-        <Field label="Sort by" className="flex-1" helperText="Comma-separated">
+        <Field label="Sort by" className="flex-1" helperText="Comma-separated; quote a name containing a comma">
           {listField(op.by, (by) => onChange({ ...op, by }), 'e.g. revenue', disabled)}
         </Field>
         <Field label="Order">
@@ -190,7 +226,7 @@ function StepEditor({
   const setRows = (next: [string, string][]) => onChange({ ...op, agg: Object.fromEntries(next) })
   return (
     <div className="flex flex-col gap-2">
-      <Field label="Group by" helperText="Comma-separated">
+      <Field label="Group by" helperText="Comma-separated; quote a name containing a comma">
         {listField(op.by, (by) => onChange({ ...op, by }), 'e.g. original_language', disabled)}
       </Field>
       <Field label="Aggregate" helperText="Column -> function">

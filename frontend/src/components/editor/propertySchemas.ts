@@ -144,7 +144,12 @@ const DATATABLE_COLUMN: FieldSchema[] = [
     type: 'number',
     help: 'Datatable\'s own Transpose only -- min width (px) of this column\'s own label cell when transposed. Its text always wraps rather than clipping',
   },
-  { key: 'totalExpession', label: 'Total', type: 'select', options: ['sum', 'avg', 'min', 'max'] },
+  {
+    key: 'totalExpession',
+    label: 'Total',
+    type: 'text',
+    help: 'sum, avg, min, max, stdev, median, count, count_distinct, variance, mode -- or chain them, e.g. "sum(min(5))" sums the 5 lowest records, "sum(max(abs(10)))" sums the absolute value of the 10 largest-magnitude records',
+  },
   {
     key: 'totalLabel',
     label: 'Total Label',
