@@ -93,7 +93,7 @@ import {
 } from '../utils/datastoreClipboard'
 import { localDatastoresPayload } from '../utils/localDatastores'
 import { openInNewWindow } from '../utils/newWindow'
-import { discoverAllParams } from '../utils/sqlParams'
+import { discoverAllParams, discoverTemplateVars } from '../utils/sqlParams'
 
 const BLANK_CONTENT: PanelContent = {
   parameters: [],
@@ -491,14 +491,25 @@ export function EditorPage() {
     toast.success('Pasted.')
   }
 
-  /** Params a local ref's own text fields reference, pre-filled with its Default value(s) -- same discovery DatastoreDialog.tsx's own Preview tab uses, just read off the ref directly instead of separate form fields. */
+  /**
+   * Params a local ref's own text fields reference, pre-filled with its
+   * Default value(s) -- same discovery DatastoreDialog.tsx's own Preview tab
+   * uses, just read off the ref directly instead of separate form fields.
+   * Only `inline_sql` gets the SQL :paramname bind syntax -- the rest is
+   * serialized-datastore metadata ("Supports ${param}" only), so matching
+   * :param against it too produces false positives (e.g. a URL port).
+   */
   const localDatastorePreviewParams = (ref: PanelDatastoreRef): Record<string, string> => {
-    const names = discoverAllParams(
-      ref.inline_sql, ref.object_key, ref.object_url, ref.body, ref.data_url,
+    const names = new Set(discoverAllParams(ref.inline_sql))
+    const templateOnlySources = [
+      ref.object_key, ref.object_url, ref.body, ref.data_url,
       ref.request_body, ref.file_path, ref.file_expression,
       ref.request_params ? JSON.stringify(ref.request_params) : undefined,
       ref.renderer_config ? JSON.stringify(ref.renderer_config) : undefined,
-    )
+    ]
+    for (const text of templateOnlySources) {
+      discoverTemplateVars(text).forEach((n) => names.add(n))
+    }
     const defaults = ref.default_params ?? {}
     return Object.fromEntries(Array.from(new Set([...names, ...Object.keys(defaults)])).map((n) => [n, String(defaults[n] ?? '')]))
   }

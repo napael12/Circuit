@@ -1,8 +1,8 @@
 import { useState } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { CodeEditor } from '@/components/ui/code-editor'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Textarea } from '@/components/ui/textarea'
 
 interface Props {
   onSubmit: (rows: unknown[]) => void
@@ -48,15 +48,16 @@ export function LoadColumnsFromJsonDialog({ onSubmit, onClose, itemLabel = 'colu
           Paste one example record (or an array of a few) -- {itemLabel} are inferred the same way as loading from a
           datastore's sample rows.
         </p>
-        <Textarea
+        <CodeEditor
+          language="json"
           value={text}
-          onChange={(e) => {
-            setText(e.target.value)
+          onChange={(v) => {
+            setText(v)
             setError(null)
           }}
           placeholder={'{\n  "field": "value"\n}'}
-          spellCheck={false}
-          className="min-h-[40vh] flex-1 resize-none font-mono text-xs"
+          height="100%"
+          className="min-h-[40vh] flex-1 overflow-auto text-xs"
         />
         {error && <p className="text-xs text-destructive">{error}</p>}
         <DialogFooter>

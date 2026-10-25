@@ -6,11 +6,11 @@ import { toast } from 'sonner'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { CodeEditor } from '@/components/ui/code-editor'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Textarea } from '@/components/ui/textarea'
 import { Field } from '@/components/Field'
 import { cn } from '@/lib/utils'
 
@@ -19,7 +19,7 @@ import { DataGridColumnHeader } from '../reui/data-grid/data-grid-column-header'
 import { api } from '../../api/client'
 import type { DataConnection, Datastore, DatastorePreviewResult, PanelDatastoreRef, PostprocessorOp, RendererType, Role } from '../../api/types'
 import { localDatastoresPayload } from '../../utils/localDatastores'
-import { discoverAllParams } from '../../utils/sqlParams'
+import { discoverAllParams, discoverTemplateVars } from '../../utils/sqlParams'
 import { newId } from '../editor/panelTree'
 import { RoleMultiSelect } from './RoleMultiSelect'
 import { DatastorePreviewPanel } from './DatastorePreviewPanel'
@@ -204,9 +204,15 @@ export function DatastoreDialog({
     [availableDatastoreRefs, scope, id],
   )
 
+  // Only inlineSql (source_type='query') supports the SQL :paramname bind
+  // syntax -- every serialized-datastore field below is documented as
+  // "Supports ${param}" only, so running the :param regex over them too
+  // produces false positives (e.g. a port in a URL like
+  // "http://host:8080", or "HH:mm:ss" in a renderer format string, each
+  // reads as a bind variable named "8080"/"mm"/"ss").
   const discoveredParamNames = useMemo(() => {
-    const sources = [
-      inlineSql,
+    const names = new Set(discoverAllParams(inlineSql))
+    const templateOnlySources = [
       objectKey,
       objectUrl,
       body,
@@ -219,7 +225,10 @@ export function DatastoreDialog({
       JSON.stringify(requestHeaders),
       JSON.stringify(rendererConfig),
     ]
-    return new Set(discoverAllParams(...sources))
+    for (const text of templateOnlySources) {
+      discoverTemplateVars(text).forEach((n) => names.add(n))
+    }
+    return names
   }, [
     inlineSql, objectKey, objectUrl, body, dataUrl, requestBody, filePath, fileExpression,
     sourceDatastore, requestParams, requestHeaders, rendererConfig,
@@ -513,11 +522,12 @@ export function DatastoreDialog({
 
             {sourceType === 'query' && (
               <Field label="Query" helperText='Use :paramname bind variables, or ${paramname} to substitute the value directly into the text'>
-                <Textarea
-                  rows={4}
+                <CodeEditor
+                  language="sql"
                   value={inlineSql}
-                  onChange={(e) => setInlineSql(e.target.value)}
-                  className="font-mono text-[0.85em]"
+                  onChange={setInlineSql}
+                  minHeight="6rem"
+                  className="text-[0.85em]"
                 />
               </Field>
             )}

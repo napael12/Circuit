@@ -4,6 +4,7 @@ import { Braces, Download, Plus, Play, Trash2 } from 'lucide-react'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { CodeEditor } from '@/components/ui/code-editor'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -188,9 +189,7 @@ export function DatastorePreviewPanel({ initialParams, onRun, name }: Props) {
               {isTabular ? (
                 <ManagerGrid className="h-full" table={table} recordCount={rows.length} tableLayout={{ dense: true, width: 'auto' }} />
               ) : (
-                <pre className="max-h-[320px] overflow-auto rounded-lg border border-border p-2 text-xs">
-                  {JSON.stringify(result.data, null, 2)}
-                </pre>
+                <CodeEditor language="json" readOnly value={JSON.stringify(result.data, null, 2)} maxHeight="320px" className="text-xs" />
               )}
             </div>
           </ContextMenuTrigger>
@@ -213,9 +212,7 @@ export function DatastorePreviewPanel({ initialParams, onRun, name }: Props) {
             <DialogHeader>
               <DialogTitle>Preview JSON</DialogTitle>
             </DialogHeader>
-            <pre className="max-h-[60vh] overflow-auto rounded-lg border border-border p-2 text-xs">
-              {JSON.stringify(result?.data, null, 2)}
-            </pre>
+            <CodeEditor language="json" readOnly value={JSON.stringify(result?.data, null, 2)} maxHeight="60vh" className="text-xs" />
           </DialogContent>
         </Dialog>
       )}

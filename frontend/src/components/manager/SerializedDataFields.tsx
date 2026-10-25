@@ -1,6 +1,7 @@
 import { ChevronRight, Plus, Trash2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import { CodeEditor } from '@/components/ui/code-editor'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -261,7 +262,11 @@ export function SerializedDataFields(props: Props) {
             </div>
             {requestMethod === 'POST' && (
               <Field label="Raw request body" helperText="JSON, text, or XML. Supports ${param}">
-                <Textarea rows={4} value={requestBody} onChange={(e) => onRequestBodyChange(e.target.value)} className="font-mono text-[0.85em]" />
+                {rendererType === 'json' ? (
+                  <CodeEditor language="json" value={requestBody} onChange={onRequestBodyChange} minHeight="6rem" className="text-[0.85em]" />
+                ) : (
+                  <Textarea rows={4} value={requestBody} onChange={(e) => onRequestBodyChange(e.target.value)} className="font-mono text-[0.85em]" />
+                )}
               </Field>
             )}
           </>
@@ -333,7 +338,11 @@ export function SerializedDataFields(props: Props) {
 
         {accessType === 'embedded' && (
           <Field label="Content" helperText="This datastore's actual source content. Supports ${param}">
-            <Textarea rows={6} value={body} onChange={(e) => onBodyChange(e.target.value)} className="font-mono text-[0.85em]" />
+            {rendererType === 'json' ? (
+              <CodeEditor language="json" value={body} onChange={onBodyChange} minHeight="9rem" className="text-[0.85em]" />
+            ) : (
+              <Textarea rows={6} value={body} onChange={(e) => onBodyChange(e.target.value)} className="font-mono text-[0.85em]" />
+            )}
           </Field>
         )}
       </TabsContent>
@@ -357,7 +366,11 @@ export function SerializedDataFields(props: Props) {
             </button>
             {bodyOpen && (
               <Field helperText="When set, this content is parsed directly instead of fetching from the configured access type. Supports ${param}">
-                <Textarea rows={6} value={body} onChange={(e) => onBodyChange(e.target.value)} className="font-mono text-[0.85em]" />
+                {rendererType === 'json' ? (
+                  <CodeEditor language="json" value={body} onChange={onBodyChange} minHeight="9rem" className="text-[0.85em]" />
+                ) : (
+                  <Textarea rows={6} value={body} onChange={(e) => onBodyChange(e.target.value)} className="font-mono text-[0.85em]" />
+                )}
               </Field>
             )}
           </>

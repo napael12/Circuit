@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Link as RouterLink, useNavigate } from 'react-router-dom'
 import { useTable, type ColumnDef } from '@tanstack/react-table'
-import { Activity, Download, Eye, MoreHorizontal, Pencil, Search, Star } from 'lucide-react'
+import { Activity, Download, Eye, Link2, MoreHorizontal, Pencil, Search, Star, X } from 'lucide-react'
+import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -15,7 +16,6 @@ import { Input } from '@/components/ui/input'
 
 import { dataGridFeatures, type DataGridFeatures } from '../reui/data-grid/data-grid'
 import { DataGridColumnHeader } from '../reui/data-grid/data-grid-column-header'
-import { TextColumnFilter } from '../reui/data-grid/data-grid-header-filters'
 import { PanelUsageDialog } from '../manager/PanelUsageDialog'
 import type { Panel } from '../../api/types'
 import { useSessionStore } from '../../store/session'
@@ -48,97 +48,81 @@ export function DashboardsGrid({ rows, loading, favoriteIds, onToggleFavorite }:
   const [query, setQuery] = useState('')
   const [usageTarget, setUsageTarget] = useState<Panel | null>(null)
 
-  const filteredRows = query ? rows.filter((p) => p.name.toLowerCase().includes(query.toLowerCase())) : rows
+  const filteredRows = useMemo(() => {
+    if (!query) return rows
+    const q = query.toLowerCase()
+    return rows.filter((p) => [p.name, p.category, p.subcategory, p.slug].some((field) => field?.toLowerCase().includes(q)))
+  }, [rows, query])
+
+  const copyPanelLink = async (panel: Panel) => {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/panel/${panel.slug || panel.id}`)
+      toast.success('Panel link copied.')
+    } catch {
+      toast.error('Clipboard access was denied.')
+    }
+  }
 
   const columns = useMemo<ColumnDef<DataGridFeatures, Panel>[]>(
     () => [
       {
         id: 'name',
         accessorKey: 'name',
-        header: ({ column }) => (
-          <DataGridColumnHeader column={column} title="Name" filter={<TextColumnFilter column={column} placeholder="Filter name" />} />
-        ),
+        header: ({ column }) => <DataGridColumnHeader column={column} title="Name" />,
         cell: ({ row, getValue }) => (
           <RouterLink to={`/panel/${row.original.id}`} title={row.original.description || undefined} className={PRIMARY_CELL_CLASS}>
             {String(getValue() ?? row.original.id)}
           </RouterLink>
         ),
-        enableColumnFilter: true,
-        filterFn: 'includesString',
         size: 220,
+      },
+      {
+        id: 'slug',
+        accessorFn: (row) => row.slug || '',
+        header: ({ column }) => <DataGridColumnHeader column={column} title="Slug" />,
+        cell: ({ getValue }) => String(getValue() ?? ''),
+        size: 160,
       },
       {
         id: 'category',
         accessorFn: (row) => row.category || '',
-        header: ({ column }) => (
-          <DataGridColumnHeader column={column} title="Category" filter={<TextColumnFilter column={column} placeholder="Filter category" />} />
-        ),
+        header: ({ column }) => <DataGridColumnHeader column={column} title="Category" />,
         cell: ({ getValue }) => String(getValue() ?? ''),
-        enableColumnFilter: true,
-        filterFn: 'includesString',
         size: 130,
       },
       {
         id: 'subcategory',
         accessorFn: (row) => row.subcategory || '',
-        header: ({ column }) => (
-          <DataGridColumnHeader column={column} title="Subcategory" filter={<TextColumnFilter column={column} placeholder="Filter subcategory" />} />
-        ),
+        header: ({ column }) => <DataGridColumnHeader column={column} title="Subcategory" />,
         cell: ({ getValue }) => String(getValue() ?? ''),
-        enableColumnFilter: true,
-        filterFn: 'includesString',
         size: 130,
       },
       {
         id: 'updated_at',
         accessorFn: (row) => formatDate(row.updated_at),
-        header: ({ column }) => (
-          <DataGridColumnHeader column={column} title="Updated" filter={<TextColumnFilter column={column} placeholder="Filter updated" />} />
-        ),
+        header: ({ column }) => <DataGridColumnHeader column={column} title="Updated" />,
         cell: ({ getValue }) => String(getValue() ?? ''),
-        enableColumnFilter: true,
-        filterFn: 'includesString',
         size: 170,
       },
       {
         id: 'last_accessed_by_username',
         accessorFn: (row) => row.last_accessed_by_username ?? '',
-        header: ({ column }) => (
-          <DataGridColumnHeader
-            column={column}
-            title="Last Accessed By"
-            filter={<TextColumnFilter column={column} placeholder="Filter user" />}
-          />
-        ),
+        header: ({ column }) => <DataGridColumnHeader column={column} title="Last Accessed By" />,
         cell: ({ getValue }) => String(getValue() ?? ''),
-        enableColumnFilter: true,
-        filterFn: 'includesString',
         size: 150,
       },
       {
         id: 'created_at',
         accessorFn: (row) => formatDate(row.created_at),
-        header: ({ column }) => (
-          <DataGridColumnHeader column={column} title="Created" filter={<TextColumnFilter column={column} placeholder="Filter created" />} />
-        ),
+        header: ({ column }) => <DataGridColumnHeader column={column} title="Created" />,
         cell: ({ getValue }) => String(getValue() ?? ''),
-        enableColumnFilter: true,
-        filterFn: 'includesString',
         size: 170,
       },
       {
         id: 'created_by_username',
         accessorFn: (row) => row.created_by_username ?? '',
-        header: ({ column }) => (
-          <DataGridColumnHeader
-            column={column}
-            title="Created By"
-            filter={<TextColumnFilter column={column} placeholder="Filter user" />}
-          />
-        ),
+        header: ({ column }) => <DataGridColumnHeader column={column} title="Created By" />,
         cell: ({ getValue }) => String(getValue() ?? ''),
-        enableColumnFilter: true,
-        filterFn: 'includesString',
         size: 150,
       },
       {
@@ -176,6 +160,10 @@ export function DashboardsGrid({ rows, loading, favoriteIds, onToggleFavorite }:
                   <Star className={isFavorite ? 'fill-current' : undefined} />
                   {isFavorite ? 'Remove from Favorites' : 'Add to Favorites'}
                 </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => copyPanelLink(panel)}>
+                  <Link2 />
+                  Copy Link
+                </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem asChild>
                   <a href={`/api/panels/${panel.id}/download/`}>
@@ -203,8 +191,18 @@ export function DashboardsGrid({ rows, loading, favoriteIds, onToggleFavorite }:
           placeholder="Search dashboards…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className="h-8 pl-8 text-[0.85em]"
+          className="h-8 pl-8 pr-7 text-[0.85em]"
         />
+        {!!query && (
+          <button
+            type="button"
+            aria-label="Clear search"
+            onClick={() => setQuery('')}
+            className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+          >
+            <X className="size-3.5" />
+          </button>
+        )}
       </div>
       <ManagerGrid table={table} recordCount={filteredRows.length} isLoading={loading} />
       {usageTarget && <PanelUsageDialog panel={usageTarget} onClose={() => setUsageTarget(null)} />}

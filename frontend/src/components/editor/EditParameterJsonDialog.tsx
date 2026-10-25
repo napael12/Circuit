@@ -4,8 +4,8 @@ import { toast } from 'sonner'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { CodeEditor } from '@/components/ui/code-editor'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Textarea } from '@/components/ui/textarea'
 
 import type { PanelParameter } from '../../api/types'
 import { isPanelParameter } from './panelTree'
@@ -85,14 +85,15 @@ export function EditParameterJsonDialog({ parameter, onApply, onClose }: Props) 
             before applying, and Save to persist.
           </AlertDescription>
         </Alert>
-        <Textarea
+        <CodeEditor
+          language="json"
           value={text}
-          onChange={(e) => {
-            setText(e.target.value)
+          onChange={(v) => {
+            setText(v)
             setError(null)
           }}
-          spellCheck={false}
-          className="min-h-[35vh] flex-1 resize-none font-mono text-xs"
+          height="100%"
+          className="min-h-[35vh] flex-1 overflow-auto text-xs"
         />
         {error && <p className="text-xs text-destructive">{error}</p>}
         <DialogFooter className="items-center sm:justify-between">

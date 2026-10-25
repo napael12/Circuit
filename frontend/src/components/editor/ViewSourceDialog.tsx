@@ -3,6 +3,7 @@ import { Copy } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
+import { CodeEditor } from '@/components/ui/code-editor'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
 interface Props {
@@ -21,7 +22,7 @@ export function ViewSourceDialog({ title, value, onClose }: Props) {
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
-        <pre className="min-h-0 flex-1 overflow-auto rounded-lg border border-border bg-muted/30 p-3 text-xs">{json}</pre>
+        <CodeEditor language="json" value={json} readOnly height="100%" className="min-h-0 flex-1 overflow-auto text-xs" />
         <DialogFooter className="items-center sm:justify-between">
           <Button
             variant="ghost"

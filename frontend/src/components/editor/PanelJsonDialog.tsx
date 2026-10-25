@@ -4,8 +4,8 @@ import { toast } from 'sonner'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { CodeEditor } from '@/components/ui/code-editor'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Textarea } from '@/components/ui/textarea'
 
 import type { PanelContent } from '../../api/types'
 import { isPanelContent } from './panelTree'
@@ -81,14 +81,15 @@ export function PanelJsonDialog({ content, onApply, onClose }: Props) {
             JSON is rejected, but a technically valid change can still break the dashboard -- review before applying.
           </AlertDescription>
         </Alert>
-        <Textarea
+        <CodeEditor
+          language="json"
           value={text}
-          onChange={(e) => {
-            setText(e.target.value)
+          onChange={(v) => {
+            setText(v)
             setError(null)
           }}
-          spellCheck={false}
-          className="min-h-[50vh] flex-1 resize-none font-mono text-xs"
+          height="100%"
+          className="min-h-[50vh] flex-1 overflow-auto text-xs"
         />
         {error && <p className="text-xs text-destructive">{error}</p>}
         <DialogFooter className="items-center sm:justify-between">

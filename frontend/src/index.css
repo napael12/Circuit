@@ -46,6 +46,15 @@
   --warning-foreground: var(--color-yellow-900);
   --invert: var(--color-zinc-900);
   --invert-foreground: var(--color-zinc-50);
+  /* code-editor.tsx's syntax-highlighting theme -- same Tailwind palette
+     refs as --success/--info/--warning above, identical in both modes like
+     those (the surrounding --background/--foreground already handle the
+     light/dark contrast). */
+  --syntax-keyword: var(--accent);
+  --syntax-property: var(--color-rose-500);
+  --syntax-string: var(--color-emerald-500);
+  --syntax-number: var(--color-violet-500);
+  --syntax-comment: var(--muted-foreground);
 }
 
 .dark {

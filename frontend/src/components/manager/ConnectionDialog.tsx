@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { CodeEditor } from '@/components/ui/code-editor'
 import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
@@ -534,12 +535,12 @@ export function ConnectionDialog({ initial, roles, onClose, onSaved }: Props) {
                     "Passed to snowflake-connector-python's connect() -- account/user/password/warehouse/database/schema/role, plus any other supported parameter (e.g. authenticator, client_session_keep_alive)."
                   }
                 >
-                  <Textarea
-                    rows={10}
+                  <CodeEditor
+                    language="json"
                     value={snowflakeConfigText}
-                    onChange={(e) => setSnowflakeConfigFromText(e.target.value)}
-                    spellCheck={false}
-                    className="font-mono text-[0.85em]"
+                    onChange={setSnowflakeConfigFromText}
+                    minHeight="12rem"
+                    className="text-[0.85em]"
                   />
                 </Field>
               )}
@@ -719,12 +720,13 @@ export function ConnectionDialog({ initial, roles, onClose, onSaved }: Props) {
                         'Posted verbatim as the token request body. May reference ${VARIABLE} (Settings). Client ID/Secret above are only used if "Send client credentials as" is HTTP Basic'
                       }
                     >
-                      <Textarea
-                        rows={4}
+                      <CodeEditor
+                        language="json"
                         value={oauthRawBody}
-                        onChange={(e) => setOauthRawBody(e.target.value)}
+                        onChange={setOauthRawBody}
                         placeholder={'{\n  "grant_type": "client_credentials",\n  "client_id": "...",\n  "client_secret": "...",\n  "audience": "https://api.example.com"\n}'}
-                        className="font-mono text-[0.85em]"
+                        minHeight="6rem"
+                        className="text-[0.85em]"
                       />
                     </Field>
                   )}

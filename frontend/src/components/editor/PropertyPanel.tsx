@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowDown, ArrowUp, X } from 'lucide-react'
 
 import { Checkbox } from '@/components/ui/checkbox'
+import { CodeEditor } from '@/components/ui/code-editor'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
@@ -356,10 +357,10 @@ function JsonControl({ value, onChange }: { value: unknown; onChange: (v: unknow
 
   return (
     <>
-      <Textarea
-        rows={2}
+      <CodeEditor
+        language="json"
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={setText}
         onBlur={() => {
           try {
             onChange(JSON.parse(text))
@@ -368,6 +369,7 @@ function JsonControl({ value, onChange }: { value: unknown; onChange: (v: unknow
             setError(true)
           }
         }}
+        minHeight="3.5rem"
         className="text-[0.82em]"
       />
       {error && <span className="text-[0.85em] text-destructive">Invalid JSON -- not saved</span>}

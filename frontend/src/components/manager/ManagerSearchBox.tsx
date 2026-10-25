@@ -1,4 +1,4 @@
-import { Search } from 'lucide-react'
+import { Search, X } from 'lucide-react'
 import { Subscribe } from '@tanstack/react-table'
 import type { Table } from '@tanstack/react-table'
 
@@ -30,8 +30,18 @@ export function ManagerSearchBox<TData extends object>({ table, placeholder = 'S
             placeholder={placeholder}
             value={globalFilter ?? ''}
             onChange={(e) => table.setGlobalFilter(e.target.value)}
-            className="h-8 pl-8 text-[0.85em]"
+            className="h-8 pl-8 pr-7 text-[0.85em]"
           />
+          {!!globalFilter && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => table.setGlobalFilter('')}
+              className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+            >
+              <X className="size-3.5" />
+            </button>
+          )}
         </div>
       )}
     </Subscribe>

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api/client'
 import type { Datastore, DatastorePreviewResult, PanelDatastoreRef } from '../api/types'
 import { localDatastoresPayload } from '../utils/localDatastores'
-import { discoverAllParams } from '../utils/sqlParams'
+import { discoverAllParams, discoverTemplateVars } from '../utils/sqlParams'
 import { useDatastoreSocket } from '../ws/useDatastoreSocket'
 
 /**
@@ -46,12 +46,12 @@ function pickParams(params: Record<string, string>, names: string[]): Record<str
 }
 
 /**
- * ${name}/:name parameters that actually affect `entry`'s own result -- its
- * own text fields (see discoverAllParams) plus, when its own
- * access_type='datastore' chains to another datastore, that source's own
- * params too (recursively): a parameter that only appears in the upstream
- * source's query/config still has to trigger a refetch of anything reading
- * through the chain (same reasoning as backend
+ * ${name} (plus :name for SQL text) parameters that actually affect
+ * `entry`'s own result -- its own text fields (see discoverAllParams) plus,
+ * when its own access_type='datastore' chains to another datastore, that
+ * source's own params too (recursively): a parameter that only appears in
+ * the upstream source's query/config still has to trigger a refetch of
+ * anything reading through the chain (same reasoning as backend
  * datastore.models.Datastore.discover_param_names's own recursion, which
  * this mirrors for a panel-local entry). scope='local' sources resolve
  * against `panelDatastores` directly (no request needed, and recurse
@@ -59,20 +59,28 @@ function pickParams(params: Record<string, string>, names: string[]): Record<str
  * GET /datastores/{id}/params/ useGlobalDatastore already calls below, so
  * only one request no matter how deep that side of the chain goes.
  * `visited` (by name) guards a circular source_datastore chain.
+ *
+ * Only `inline_sql` supports the SQL :paramname bind syntax -- every other
+ * field here is serialized-datastore metadata, documented as "Supports
+ * ${param}" only, so matching :param against it too produces false
+ * positives (e.g. a URL port like "host:8080", or "HH:mm:ss" in a renderer
+ * format string, each reading as a bind variable).
  */
 async function resolveLocalParamNames(
   entry: PanelDatastoreRef,
   panelDatastores: PanelDatastoreRef[],
   visited: Set<string> = new Set(),
 ): Promise<string[]> {
-  const names = new Set(
-    discoverAllParams(
-      entry.inline_sql, entry.object_key, entry.object_url, entry.body, entry.data_url,
-      entry.request_body, entry.file_path, entry.file_expression,
-      entry.request_params ? JSON.stringify(entry.request_params) : undefined,
-      entry.renderer_config ? JSON.stringify(entry.renderer_config) : undefined,
-    ),
-  )
+  const names = new Set(discoverAllParams(entry.inline_sql))
+  const templateOnlySources = [
+    entry.object_key, entry.object_url, entry.body, entry.data_url,
+    entry.request_body, entry.file_path, entry.file_expression,
+    entry.request_params ? JSON.stringify(entry.request_params) : undefined,
+    entry.renderer_config ? JSON.stringify(entry.renderer_config) : undefined,
+  ]
+  for (const text of templateOnlySources) {
+    discoverTemplateVars(text).forEach((n) => names.add(n))
+  }
 
   if (entry.access_type === 'datastore' && entry.source_datastore && !visited.has(entry.name)) {
     const nextVisited = new Set(visited).add(entry.name)

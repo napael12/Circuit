@@ -4,6 +4,7 @@ import { ChevronRight, Network, Play } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { CodeEditor } from '@/components/ui/code-editor'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -200,11 +201,11 @@ export function RecordDialog({ title, fields, initial, onClose, onSave, onTest, 
     if (field.type === 'json') {
       return (
         <Field key={field.key} label={field.label} error={jsonError[field.key]} helperText={jsonError[field.key] ? 'Invalid JSON' : field.help}>
-          <Textarea
-            rows={2}
-            disabled={disabled}
+          <CodeEditor
+            language="json"
+            readOnly={disabled}
             value={jsonText[field.key] ?? ''}
-            onChange={(e) => setJsonText((t) => ({ ...t, [field.key]: e.target.value }))}
+            onChange={(v) => setJsonText((t) => ({ ...t, [field.key]: v }))}
             onBlur={() => {
               try {
                 set(field.key, JSON.parse(jsonText[field.key] || '{}'))
@@ -213,6 +214,7 @@ export function RecordDialog({ title, fields, initial, onClose, onSave, onTest, 
                 setJsonError((err) => ({ ...err, [field.key]: true }))
               }
             }}
+            minHeight="3.5rem"
             className="text-[0.85em]"
           />
         </Field>
