@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 
 import type { PanelDatastoreRef, PanelNode } from '../../api/types'
 import { useTitleText } from '../../hooks/useTitleText'
+import { TAB_ICONS } from '../../utils/tabIcons'
 import { CONTROL_REGISTRY } from '../controls'
 import { ResizeHandle } from './ResizeHandle'
 
@@ -210,11 +211,17 @@ function TabNode({ node, datastores, selectedId, onSelect, previewMode }: PanelL
     // glance; 'line' (a thin underline) is the more understated look some
     // dashboards want instead -- see PanelNode.tabStyle.
     <TabsList className="flex-none" variant={node.tabStyle === 'line' ? 'line' : 'default'}>
-      {tabs.map((tab) => (
-        <TabsTrigger key={tab.id} value={tab.id}>
-          {tab.title ?? tab.id}
-        </TabsTrigger>
-      ))}
+      {tabs.map((tab) => {
+        const Icon = tab.icon ? TAB_ICONS[tab.icon] : undefined
+        return (
+          <TabsTrigger key={tab.id} value={tab.id}>
+            <span className="inline-flex items-center gap-1.5">
+              {Icon && <Icon className="size-3.5 shrink-0" />}
+              {tab.title ?? tab.id}
+            </span>
+          </TabsTrigger>
+        )
+      })}
     </TabsList>
   )
 

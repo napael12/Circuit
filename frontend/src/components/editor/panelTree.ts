@@ -267,7 +267,11 @@ export function defaultNodeFor(type: NodeType, id: string): PanelNode {
       // Paginated by default -- an unpaginated table renders every row into
       // the DOM at once (reui's DataGrid isn't virtualized), which can hang
       // the browser against a datastore with thousands of rows.
-      return { id, type, title: id, weight: 1, pagination: 10, columns: [] }
+      // Sticky header, cell lines and resizable columns are pre-selected --
+      // the most commonly wanted layout for a new table. Only the factory
+      // default changes; already-saved tables that never set these keep
+      // rendering their original (unchecked) appearance.
+      return { id, type, title: id, weight: 1, pagination: 10, stickyHeader: true, cellLines: true, resizableColumns: true, columns: [] }
     case 'chart':
       return { id, type, title: id, weight: 1, chartType: 'bar', columns: [] }
     case 'pivot':

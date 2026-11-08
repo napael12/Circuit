@@ -1,13 +1,18 @@
 import { useEffect, useState } from 'react'
 import { ArrowDown, ArrowUp, X } from 'lucide-react'
 
+import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { CodeEditor } from '@/components/ui/code-editor'
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { Input } from '@/components/ui/input'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { InfoPopover } from '@/components/InfoPopover'
 import { SearchableSelect } from '@/components/SearchableSelect'
+import { cn } from '@/lib/utils'
+import { TAB_ICONS } from '../../utils/tabIcons'
 
 import type { FieldSchema } from './propertySchemas'
 
@@ -171,6 +176,10 @@ function FieldControl({
     )
   }
 
+  if (field.type === 'icon') {
+    return <IconPickerField value={(value as string) ?? ''} onChange={onChange} />
+  }
+
   if (field.type === 'multiselect') {
     const options = field.dynamicOptions === 'links' ? linkOptions : field.dynamicOptions === 'parameters' ? parameterOptions : drilldownOptions
     const selected = Array.isArray(value) ? (value as string[]) : []
@@ -237,6 +246,68 @@ function FieldControl({
   }
 
   return <Input value={(value as string) ?? ''} onChange={(e) => onChange(e.target.value)} className="h-7 text-[0.82em]" />
+}
+
+/**
+ * type=icon (currently just tab.icon) -- a searchable grid over the curated
+ * TAB_ICONS map (utils/tabIcons.ts), rather than a plain select: picking an
+ * icon by name alone is slow, so each option renders the icon itself,
+ * filterable by name via the search box.
+ */
+function IconPickerField({ value, onChange }: { value: string; onChange: (v: string | undefined) => void }) {
+  const [open, setOpen] = useState(false)
+  const Selected = value ? TAB_ICONS[value] : undefined
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button type="button" variant="outline" className="h-7 w-full justify-start gap-1.5 font-normal">
+          {Selected ? <Selected className="size-3.5 shrink-0" /> : <span className="size-3.5 shrink-0" />}
+          <span className={cn('truncate', !Selected && 'text-muted-foreground')}>{value || 'None'}</span>
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-64 p-0" align="start">
+        <Command>
+          <CommandInput placeholder="Search icons..." />
+          <CommandList className="max-h-56">
+            <CommandEmpty>No matches.</CommandEmpty>
+            <CommandItem
+              value="__none__ None"
+              data-checked={!value}
+              onSelect={() => {
+                onChange(undefined)
+                setOpen(false)
+              }}
+            >
+              <span className="text-muted-foreground">None</span>
+            </CommandItem>
+            {/* cmdk renders a group's items in its own inner `[cmdk-group-items]`
+                wrapper, one level below the `[cmdk-group]` div this
+                className lands on -- grid-ing the group itself has no
+                effect on how the items inside actually lay out, so the grid
+                has to target that inner wrapper instead. */}
+            <CommandGroup className="**:[[cmdk-group-items]]:grid **:[[cmdk-group-items]]:grid-cols-6 **:[[cmdk-group-items]]:gap-1">
+              {Object.entries(TAB_ICONS).map(([name, Icon]) => (
+                <CommandItem
+                  key={name}
+                  value={name}
+                  data-checked={name === value}
+                  onSelect={() => {
+                    onChange(name)
+                    setOpen(false)
+                  }}
+                  title={name}
+                  className="flex h-8 w-8 items-center justify-center rounded-md p-0"
+                >
+                  <Icon className="size-4" />
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  )
 }
 
 /**

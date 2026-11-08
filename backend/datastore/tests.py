@@ -41,6 +41,98 @@ class ApplyOpsTests(SimpleTestCase):
         df = apply_ops(self._df(), [{'type': 'sort', 'by': ['revenue'], 'ascending': False}])
         self.assertEqual(list(df['revenue']), [200, 100, 50])
 
+    def test_hierarchy_nests_groups_and_keeps_leaves(self):
+        rows = [
+            {'global_region': 'Americas', 'region': 'North', 'revenue': 100},
+            {'global_region': 'Americas', 'region': 'South', 'revenue': 50},
+            {'global_region': 'EMEA', 'region': 'Europe', 'revenue': 200},
+        ]
+        import pandas as pd
+        df = apply_ops(pd.DataFrame(rows), [
+            {'type': 'hierarchy', 'by': ['global_region', 'region'], 'agg': {'revenue': 'sum'}},
+        ])
+        by_id = {row['id']: row for _, row in df.iterrows()}
+
+        # one top-level row per global_region, parentless, summed across both its regions
+        americas = next(r for r in by_id.values() if r.get('global_region') == 'Americas' and pd.isna(r.get('region')))
+        # apply_ops alone doesn't run apply()'s NaN->None JSON-safety pass, so a
+        # missing/None value surfaces as NaN here -- pd.isna covers both.
+        self.assertTrue(pd.isna(americas['parentId']))
+        self.assertEqual(americas['revenue'], 150)
+        self.assertEqual(americas['nodeLabel'], 'Americas')
+
+        # one second-level row per (global_region, region), parented to its global_region row
+        north = next(r for r in by_id.values() if r.get('region') == 'North')
+        self.assertEqual(north['parentId'], americas['id'])
+        self.assertEqual(north['revenue'], 100)
+        self.assertEqual(north['nodeLabel'], 'North')
+
+        # the original rows survive untouched as leaves, parented to their region row
+        leaves = [r for r in by_id.values() if r['id'].startswith('leaf::')]
+        self.assertEqual(len(leaves), 3)
+        leaf = next(r for r in leaves if r['region'] == 'North')
+        self.assertEqual(leaf['parentId'], north['id'])
+        self.assertEqual(leaf['revenue'], 100)
+        # a leaf's nodeLabel is also just the deepest `by` column -- its own
+        # Region, same convention as its parent Region row's nodeLabel.
+        self.assertEqual(leaf['nodeLabel'], 'North')
+
+    def test_hierarchy_without_agg_just_nests(self):
+        rows = [{'a': 'x', 'b': 'p'}, {'a': 'x', 'b': 'q'}]
+        import pandas as pd
+        df = apply_ops(pd.DataFrame(rows), [{'type': 'hierarchy', 'by': ['a', 'b'], 'agg': {}}])
+        # 1 distinct "a" row + 2 distinct ("a", "b") rows + 2 original leaves
+        self.assertEqual(len(df), 5)
+
+    def test_hierarchy_merge_single_leaf_folds_redundant_child_into_group_row(self):
+        rows = [
+            # USA has two rows (e.g. two years of data) -- its country-level
+            # group row stays separate, with both leaves nested under it.
+            {'global_region': 'Americas', 'region': 'North', 'country': 'USA', 'code': 'US', 'year': 2020},
+            {'global_region': 'Americas', 'region': 'North', 'country': 'USA', 'code': 'US', 'year': 2021},
+            # Canada has exactly one row -- its group row and leaf fold into one.
+            {'global_region': 'Americas', 'region': 'North', 'country': 'Canada', 'code': 'CA', 'year': 2020},
+        ]
+        import pandas as pd
+        df = apply_ops(pd.DataFrame(rows), [
+            {'type': 'hierarchy', 'by': ['global_region', 'region', 'country'], 'agg': {}, 'mergeSingleLeaf': True},
+        ])
+        by_id = {row['id']: row for _, row in df.iterrows()}
+
+        # Canada's country-level group row absorbed its only leaf's own columns...
+        canada = next(r for r in by_id.values() if r.get('country') == 'Canada')
+        self.assertEqual(canada['id'], 'h2::Americas::North::Canada')
+        self.assertEqual(canada['code'], 'CA')
+        self.assertEqual(canada['year'], 2020)
+        self.assertEqual(canada['nodeLabel'], 'Canada')
+        # ...and no separate leaf row remains for it.
+        self.assertFalse(any(r['id'].startswith('leaf::') and r.get('country') == 'Canada' for r in by_id.values()))
+
+        # USA has two distinct rows -- its group row (blank `code`/`year`)
+        # and both leaves (with `code`/`year`) are all still present.
+        usa = next(r for r in by_id.values() if r['id'] == 'h2::Americas::North::USA')
+        self.assertTrue(pd.isna(usa['code']))
+        leaves_under_usa = [r for r in by_id.values() if r['id'].startswith('leaf::') and r.get('parentId') == usa['id']]
+        self.assertEqual(len(leaves_under_usa), 2)
+        self.assertEqual({r['year'] for r in leaves_under_usa}, {2020, 2021})
+
+    def test_hierarchy_omits_nan_group_rows(self):
+        # A row missing 'b' would otherwise mint a "h1::x::nan" group node --
+        # neither branch (agg or no-agg) should produce one.
+        import pandas as pd
+        rows = [{'a': 'x', 'b': 'p'}, {'a': 'x', 'b': None}]
+
+        no_agg = apply_ops(pd.DataFrame(rows), [{'type': 'hierarchy', 'by': ['a', 'b'], 'agg': {}}])
+        self.assertFalse(any('nan' in str(i) for i in no_agg['id']))
+
+        with_agg = apply_ops(pd.DataFrame(rows), [{'type': 'hierarchy', 'by': ['a', 'b'], 'agg': {'a': 'count'}}])
+        self.assertFalse(any('nan' in str(i) for i in with_agg['id']))
+
+    def test_unknown_agg_function_is_rejected_for_hierarchy(self):
+        import pandas as pd
+        with self.assertRaises(PostprocessorError):
+            apply_ops(pd.DataFrame([{'a': 1}]), [{'type': 'hierarchy', 'by': ['a'], 'agg': {'a': 'eval'}}])
+
     def test_assign_multiplies_two_columns(self):
         # Regression: simpleeval's safe_mult/safe_power wrap the plain
         # operator with a length/magnitude DoS check (e.g. `b * len(a) >

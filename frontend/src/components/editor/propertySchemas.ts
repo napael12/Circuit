@@ -1,6 +1,6 @@
 import type { NodeType, PanelParameter } from '../../api/types'
 
-export type FieldType = 'text' | 'number' | 'select' | 'multiselect' | 'multiline' | 'csv' | 'json' | 'checkbox' | 'pagination'
+export type FieldType = 'text' | 'number' | 'select' | 'multiselect' | 'multiline' | 'csv' | 'json' | 'checkbox' | 'pagination' | 'icon'
 
 export interface FieldSchema {
   key: string
@@ -37,9 +37,18 @@ const SHOW_STATUS_BADGE: FieldSchema = {
 const HIDE_TITLE: FieldSchema = { key: 'hideTitle', label: 'Hide Title', type: 'checkbox' }
 /** Shared by layout (row/column of its children) and parameters (row/column of its own field list). */
 const DIRECTION: FieldSchema = { key: 'direction', label: 'Direction', type: 'select', options: ['horizontal', 'vertical'] }
+/**
+ * layout/datatable/chart/pivot/plotly-chart/html/kpi/parameters only --
+ * every type childTypesFor('tab') accepts as a page. Rendered before that
+ * page's own Title in the tab bar when the node is a direct child of a
+ * 'tab' container (PanelLayout.tsx's TabNode reads it off each of
+ * node.components); a no-op wherever the node isn't directly under a tab.
+ */
+const TAB_ICON: FieldSchema = { key: 'icon', label: 'Icon', type: 'icon', help: "Shown before this item's title when it's a page under a Tab container" }
 
 const LAYOUT: FieldSchema[] = [
   ...COMMON,
+  TAB_ICON,
   { key: 'displayTitle', label: 'Display title', type: 'checkbox', defaultChecked: true },
   WEIGHT,
   DIRECTION,
@@ -54,13 +63,14 @@ const LAYOUT: FieldSchema[] = [
 ]
 
 const TAB: FieldSchema[] = [
-  { key: 'title', label: 'Title', type: 'text', help: "Used as this tab's label" },
+  { key: 'title', label: 'Title', type: 'text', help: "Used as this tab container's own label in the component tree -- see each page's own Icon/Title for what the tab bar itself shows" },
   { key: 'position', label: 'Position', type: 'select', options: ['top', 'bottom', 'left', 'right'] },
   { key: 'tabStyle', label: 'Style', type: 'select', options: ['basic', 'line'] },
 ]
 
 const DATATABLE: FieldSchema[] = [
   ...COMMON,
+  TAB_ICON,
   WEIGHT,
   HIDE_TITLE,
   DATA_BOUND,
@@ -108,6 +118,12 @@ const DATATABLE: FieldSchema[] = [
     label: 'Node label field',
     type: 'text',
     help: 'treeRows only -- field shown as each tree node\'s own label, in the first column, instead of that column\'s own value. Blank -- the first column\'s own value (the original behavior)',
+  },
+  {
+    key: 'collapseTreeOnOpen',
+    label: 'Collapse Tree on Open',
+    type: 'checkbox',
+    help: 'treeRows or grouping (a column with Group set to Value) only -- every group/tree node starts collapsed instead of fully expanded',
   },
   { key: 'drilldownIds', label: 'Drilldowns', type: 'multiselect', dynamicOptions: 'drilldowns', help: 'Adds each to this control\'s right-click menu' },
   { key: 'linkIds', label: 'Links', type: 'multiselect', dynamicOptions: 'links', help: 'Adds each to this control\'s right-click menu' },
@@ -169,6 +185,7 @@ const DATATABLE_COLUMN: FieldSchema[] = [
 
 const CHART: FieldSchema[] = [
   ...COMMON,
+  TAB_ICON,
   WEIGHT,
   HIDE_TITLE,
   DATA_BOUND,
@@ -188,6 +205,7 @@ const CHART_COLUMN: FieldSchema[] = [
 
 const PLOTLY_CHART: FieldSchema[] = [
   ...COMMON,
+  TAB_ICON,
   WEIGHT,
   HIDE_TITLE,
   {
@@ -237,6 +255,7 @@ const PLOTLY_TRACE: FieldSchema[] = [
 
 const HTML: FieldSchema[] = [
   ...COMMON,
+  TAB_ICON,
   WEIGHT,
   HIDE_TITLE,
   {
@@ -251,6 +270,7 @@ const HTML: FieldSchema[] = [
 
 const KPI: FieldSchema[] = [
   ...COMMON,
+  TAB_ICON,
   WEIGHT,
   HIDE_TITLE,
   DATA_BOUND,
@@ -275,6 +295,7 @@ const KPI_COLUMN: FieldSchema[] = [
 
 const PARAMETERS: FieldSchema[] = [
   ...COMMON,
+  TAB_ICON,
   WEIGHT,
   HIDE_TITLE,
   { ...DIRECTION, help: 'Arrangement of the parameter fields themselves. Unset behaves as vertical' },
@@ -292,6 +313,7 @@ const PARAMETERS: FieldSchema[] = [
 
 const PIVOT: FieldSchema[] = [
   ...COMMON,
+  TAB_ICON,
   WEIGHT,
   HIDE_TITLE,
   DATA_BOUND,

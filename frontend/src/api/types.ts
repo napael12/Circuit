@@ -111,6 +111,14 @@ export interface RendererField {
  * steps rather than a free-text script -- see backend/datastore/postprocessor.py's
  * module docstring for why. `expr` is a simpleeval expression (+, -, *, /,
  * comparisons, boolean logic) referencing other column names, not Python.
+ * `hierarchy` is `groupby`'s multi-level sibling: instead of collapsing to
+ * one row per group, it keeps the original rows as the deepest level's
+ * children and stamps every output row with synthetic "id"/"parentId"
+ * columns -- pair it with DatatableControl's Tree Rows (treeIdField="id",
+ * treeParentField="parentId", its defaults) to render the rollup as
+ * collapsible nested groups. `mergeSingleLeaf` folds a deepest-level group
+ * with exactly one leaf into a single row (the leaf's own columns, under
+ * the group's id) instead of a parent row followed by one redundant child.
  */
 export type PostprocessorOp =
   | { type: 'assign'; column: string; expr: string }
@@ -118,6 +126,7 @@ export type PostprocessorOp =
   | { type: 'drop'; columns: string[] }
   | { type: 'filter'; expr: string }
   | { type: 'groupby'; by: string[]; agg: Record<string, string> }
+  | { type: 'hierarchy'; by: string[]; agg: Record<string, string>; mergeSingleLeaf?: boolean }
   | { type: 'sort'; by: string[]; ascending: boolean }
 
 export interface Datastore {
@@ -538,6 +547,15 @@ export interface PanelNode {
   type: NodeType
   title?: string // may contain ${param} -- see utils/panelTemplating.ts
   /**
+   * layout / datatable / chart / pivot / plotly-chart / html / kpi /
+   * parameters only -- a key into utils/tabIcons.ts' TAB_ICONS, rendered
+   * before this node's own title when it's a direct child of a 'tab'
+   * container (PanelLayout.tsx's TabNode reads it off each of
+   * node.components). A no-op wherever the node isn't directly under a tab;
+   * undefined/unset or an unrecognized name renders no icon either way.
+   */
+  icon?: string
+  /**
    * datatable / chart / pivot / plotly-chart / html / kpi only -- hides the
    * leaf control's own card-header title (LeafNode in PanelLayout.tsx).
    * Unset/false shows it. Negative-sense (unlike layout's `displayTitle`)
@@ -623,6 +641,8 @@ export interface PanelNode {
    * non-tree table.
    */
   treeLabelField?: string
+  /** datatable treeRows/grouping only -- starts every group/tree node collapsed instead of TanStack's own default of fully expanded. */
+  collapseTreeOnOpen?: boolean
   /**
    * datatable only -- top/bottom-N cell highlighting rules (specs/datastore-decorator.md).
    * Each rule is independent and `mode`-scoped: 'column' ranks every loaded row's value in

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useTable } from '@tanstack/react-table'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -27,6 +27,7 @@ import {
   diffChangedCells,
   GROUP_ROW_KEY,
   groupRows,
+  HIGHLIGHT_COLORS,
   toRows,
   transposeRows,
   type ColorScaleDomains,
@@ -198,21 +199,19 @@ export function DatatableControl({ component, datastores, previewMode }: Control
     component.headerStyle,
   ])
 
-  // A hidden column can still drive its `parameter` -- buildColumns leaves
-  // it out of the rendered grid entirely (see visibleColumns above), so
-  // there's no cell of its own left to click. The whole row becomes the
-  // click target instead: clicking anywhere in it sets every hidden,
-  // parameter-linked column's value from that row, same as clicking one of
-  // those columns' own cells would if it weren't hidden.
-  const hiddenLinkedColumns = useMemo(
-    () => (component.columns ?? []).filter((c) => c.hidden && c.parameter),
-    [component.columns],
-  )
+  // Clicking anywhere in a row selects it: every parameter-linked column
+  // (hidden or visible, not just whichever single cell was clicked) gets
+  // its value set from that row, and the row is highlighted (see
+  // onRowStyle below) so it's clear which row the current parameter values
+  // came from.
+  const linkedColumns = useMemo(() => (component.columns ?? []).filter((c) => c.parameter), [component.columns])
+  const [selectedRowId, setSelectedRowId] = useState<string | number | undefined>(undefined)
   const handleRowClick =
-    !transpose && hiddenLinkedColumns.length > 0
+    !transpose && linkedColumns.length > 0
       ? (row: DatatableRow) => {
           if (GROUP_ROW_KEY in row) return // group header rows aggregate real rows -- no single value to read
-          hiddenLinkedColumns.forEach((col) => {
+          setSelectedRowId(row.id)
+          linkedColumns.forEach((col) => {
             const path = col.field || ''
             const value = getFieldValue(row, path)
             setParameter(col.parameter!, value == null ? '' : String(value), component.id)
@@ -230,13 +229,24 @@ export function DatatableControl({ component, datastores, previewMode }: Control
   // per transposed row), same exclusion signalOnUpdate/grouping/tree rows
   // already have.
   const rowStyleColumn = useMemo(() => (component.columns ?? []).find((c) => c.useAsRowStyle), [component.columns])
+  // Selected-row highlight: the same solid blue as the Highlight feature's
+  // "blue" option (HIGHLIGHT_COLORS) rather than the low-contrast
+  // hover/muted shades, which read too close to the row's own background
+  // to tell a selected row apart at a glance. Applied on top of any "Use as
+  // Rowstyle" CSS so the active selection stays visible even on a row that
+  // already has its own conditional background.
   const onRowStyle =
-    !transpose && rowStyleColumn
+    !transpose && (rowStyleColumn || handleRowClick)
       ? (row: DatatableRow) => {
           if (GROUP_ROW_KEY in row) return undefined
-          const value = getFieldValue(row, rowStyleColumn.field || '')
-          const text = value == null ? '' : String(value).trim()
-          return text ? parseCssText(text) : undefined
+          let style: CSSProperties | undefined
+          if (rowStyleColumn) {
+            const value = getFieldValue(row, rowStyleColumn.field || '')
+            const text = value == null ? '' : String(value).trim()
+            style = text ? parseCssText(text) : undefined
+          }
+          if (handleRowClick && row.id === selectedRowId) style = { ...style, backgroundColor: HIGHLIGHT_COLORS.blue }
+          return style
         }
       : undefined
 
@@ -270,7 +280,11 @@ export function DatatableControl({ component, datastores, previewMode }: Control
     // more content on the same page.
     paginateExpandedRows: false,
     initialState: {
-      expanded: true,
+      // Collapse Tree on Open: starts every group/tree node collapsed
+      // instead of TanStack's own default of fully expanded. Only
+      // meaningful for treeMode/isGrouped (there's nothing to
+      // expand/collapse otherwise), but harmless to set regardless.
+      expanded: !component.collapseTreeOnOpen,
       // A fixed pageSize when pagination isn't requested -- NOT derived from
       // rows.length, which would still be 0 (data hasn't loaded yet) on the
       // very first render this initialState applies to. Capped well below

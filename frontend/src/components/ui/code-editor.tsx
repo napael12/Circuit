@@ -38,6 +38,18 @@ const baseTheme = EditorView.theme({
   '.cm-scroller': {
     fontFamily: 'var(--font-mono)',
   },
+  // CodeMirror draws its own cursor bar (`.cm-cursor`, inside
+  // `.cm-cursorLayer`) instead of relying on the native caret -- the
+  // `caretColor` above never actually shows. It defaults to a hardcoded
+  // `border-left: 1.2px solid black`, with CodeMirror's own override for
+  // that only wired to ITS `&dark` theme variant, which this app doesn't
+  // use (`theme="none"` above, our own .dark class drives everything
+  // instead) -- so against this app's near-black dark background, the
+  // cursor was a black line on black, invisible. Pointed at the same
+  // --foreground token as caretColor, which already flips with .dark.
+  '.cm-cursor, .cm-dropCursor': {
+    borderLeftColor: 'var(--foreground)',
+  },
   '.cm-gutters': {
     backgroundColor: 'transparent',
     color: 'var(--muted-foreground)',

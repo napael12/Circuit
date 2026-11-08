@@ -98,7 +98,7 @@ import { discoverAllParams, discoverTemplateVars } from '../utils/sqlParams'
 const BLANK_CONTENT: PanelContent = {
   parameters: [],
   datastores: [],
-  content: [{ id: 'root', type: 'layout', direction: 'horizontal', weight: 1, components: [] }],
+  content: [{ id: 'root', type: 'layout', direction: 'vertical', weight: 1, components: [] }],
   drilldowns: [],
   links: [],
 }

@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -18,6 +19,7 @@ const OP_LABELS: Record<PostprocessorOp['type'], string> = {
   drop: 'Drop columns',
   filter: 'Filter rows',
   groupby: 'Group by',
+  hierarchy: 'Hierarchy (tree rows)',
   sort: 'Sort',
 }
 
@@ -35,6 +37,8 @@ function defaultOp(type: PostprocessorOp['type']): PostprocessorOp {
       return { type, expr: '' }
     case 'groupby':
       return { type, by: [], agg: {} }
+    case 'hierarchy':
+      return { type, by: [], agg: {}, mergeSingleLeaf: false }
     case 'sort':
       return { type, by: [], ascending: true }
   }
@@ -43,8 +47,11 @@ function defaultOp(type: PostprocessorOp['type']): PostprocessorOp {
 /** "a, b, c" <-> ["a", "b", "c"] -- the free-text convention this dialog already
  * uses throughout (no live-schema column pickers -- see plan's "open UI choice").
  * A column name that itself contains a comma can be wrapped in double quotes
- * (CSV-style, "" to escape a literal quote), e.g. `"City, State", revenue`. */
-function parseList(input: string): string[] {
+ * (CSV-style, "" to escape a literal quote), e.g. `"City, State", revenue`.
+ * Exposes `unterminatedQuote` so ListField can flag a quote the user hasn't
+ * closed yet instead of silently parsing past it -- the only shape of
+ * invalid input this free-text format can actually detect. */
+function parseListChecked(input: string): { values: string[]; unterminatedQuote: boolean } {
   const out: string[] = []
   let current = ''
   let inQuotes = false
@@ -71,22 +78,80 @@ function parseList(input: string): string[] {
     }
   }
   out.push(current.trim())
-  return out.map((s) => s.trim()).filter(Boolean)
+  return { values: out.map((s) => s.trim()).filter(Boolean), unterminatedQuote: inQuotes }
+}
+
+function parseList(input: string): string[] {
+  return parseListChecked(input).values
 }
 
 function formatList(values: string[]): string {
   return values.map((v) => (v.includes(',') ? `"${v.replace(/"/g, '""')}"` : v)).join(', ')
 }
 
-function listField(value: string[], onChange: (next: string[]) => void, placeholder: string, disabled: boolean) {
+/**
+ * CSV-style list editor for drop.columns/sort.by/groupby.by. Used to
+ * control the Input's value straight off `formatList(parseList(raw))` on
+ * every keystroke -- reformatting mid-edit (e.g. the instant a comma is
+ * typed, or while a quote is still open) silently ate whatever the user had
+ * just typed, before they were done. Keeps its own draft text while
+ * focused instead, and only commits (parses + calls onChange) on blur; an
+ * unterminated quote at that point is flagged inline rather than parsed
+ * past/dropped, and the user's raw text is left untouched so they can fix it.
+ */
+function ListField({
+  value,
+  onChange,
+  placeholder,
+  disabled,
+}: {
+  value: string[]
+  onChange: (next: string[]) => void
+  placeholder: string
+  disabled: boolean
+}) {
+  const [draft, setDraft] = useState(() => formatList(value))
+  const [editing, setEditing] = useState(false)
+  const [error, setError] = useState(false)
+
+  // Picks up external changes (e.g. the op's type was reset) -- but only
+  // while the user isn't actively typing, so an in-progress edit is never
+  // clobbered out from under them. Also skipped while `error` is set: an
+  // invalid blur leaves `editing` on specifically so this effect can't
+  // overwrite the user's own (unfixed) text with the last-committed value
+  // the moment the field loses focus.
+  useEffect(() => {
+    if (!editing && !error) setDraft(formatList(value))
+  }, [value, editing, error])
+
+  const commit = () => {
+    const { values, unterminatedQuote } = parseListChecked(draft)
+    if (unterminatedQuote) {
+      setError(true)
+      return // stays "editing" -- see the effect above
+    }
+    setError(false)
+    setEditing(false)
+    onChange(values)
+    setDraft(formatList(values))
+  }
+
   return (
-    <Input
-      placeholder={placeholder}
-      value={formatList(value)}
-      disabled={disabled}
-      onChange={(e) => onChange(parseList(e.target.value))}
-      className={cn(h, 'font-mono')}
-    />
+    <div className="flex flex-col gap-1">
+      <Input
+        placeholder={placeholder}
+        value={draft}
+        disabled={disabled}
+        onFocus={() => setEditing(true)}
+        onChange={(e) => {
+          setDraft(e.target.value)
+          if (error) setError(false)
+        }}
+        onBlur={commit}
+        className={cn(h, 'font-mono', error && 'border-destructive focus-visible:ring-destructive')}
+      />
+      {error && <span className="text-[0.78em] text-destructive">Unclosed quote -- wrap a name containing a comma in "double quotes"</span>}
+    </div>
   )
 }
 
@@ -141,7 +206,7 @@ function StepEditor({
   if (op.type === 'drop') {
     return (
       <Field label="Columns to drop" helperText="Comma-separated; quote a name containing a comma">
-        {listField(op.columns, (columns) => onChange({ ...op, columns }), 'e.g. tagline, homepage', disabled)}
+        <ListField value={op.columns} onChange={(columns) => onChange({ ...op, columns })} placeholder="e.g. tagline, homepage" disabled={disabled} />
       </Field>
     )
   }
@@ -150,7 +215,7 @@ function StepEditor({
     return (
       <div className="flex items-end gap-2">
         <Field label="Sort by" className="flex-1" helperText="Comma-separated; quote a name containing a comma">
-          {listField(op.by, (by) => onChange({ ...op, by }), 'e.g. revenue', disabled)}
+          <ListField value={op.by} onChange={(by) => onChange({ ...op, by })} placeholder="e.g. revenue" disabled={disabled} />
         </Field>
         <Field label="Order">
           <Select
@@ -221,15 +286,35 @@ function StepEditor({
     )
   }
 
-  // groupby
+  // groupby / hierarchy -- same {by, agg} shape; hierarchy additionally
+  // keeps the original rows nested under the deepest level instead of
+  // collapsing to one row per group (see postprocessor.py's _op_hierarchy).
+  const isHierarchy = op.type === 'hierarchy'
   const rows = Object.entries(op.agg)
   const setRows = (next: [string, string][]) => onChange({ ...op, agg: Object.fromEntries(next) })
   return (
     <div className="flex flex-col gap-2">
-      <Field label="Group by" helperText="Comma-separated; quote a name containing a comma">
-        {listField(op.by, (by) => onChange({ ...op, by }), 'e.g. original_language', disabled)}
+      <Field
+        label="Group by"
+        helperText={
+          isHierarchy
+            ? 'Comma-separated, outermost first (e.g. Global Region, Region). Produces one collapsible group per level, with the original rows nested under the deepest one -- then enable this table\'s "Tree Rows" option to render it (its default id/parentId field names already match this step\'s output). Each row also gets a nodeLabel column (its own deepest Group by value, e.g. a Region row\'s nodeLabel is its Region) -- set this table\'s "Node label field" to nodeLabel to display that instead of a blank/mixed column.'
+            : 'Comma-separated; quote a name containing a comma'
+        }
+      >
+        <ListField value={op.by} onChange={(by) => onChange({ ...op, by })} placeholder={isHierarchy ? 'e.g. Global Region, Region' : 'e.g. original_language'} disabled={disabled} />
       </Field>
-      <Field label="Aggregate" helperText="Column -> function">
+      {isHierarchy && (
+        <Field
+          label="Merge single-leaf groups"
+          helperText="When the deepest group level has exactly one row under it, show that row's own columns on the group's row instead of a parent row followed by one redundant child."
+        >
+          <div className="flex h-8 items-center">
+            <Switch checked={!!op.mergeSingleLeaf} onCheckedChange={(v) => onChange({ ...op, mergeSingleLeaf: v })} disabled={disabled} />
+          </div>
+        </Field>
+      )}
+      <Field label="Aggregate" helperText={isHierarchy ? 'Column -> function, computed per group level. Optional -- leave empty to just nest rows with no subtotal.' : 'Column -> function'}>
         <div className="flex flex-col gap-1.5">
           {rows.map(([col, fn], i) => (
             <div key={i} className="flex items-center gap-2">

@@ -143,6 +143,110 @@ def _op_groupby(df: pd.DataFrame, op: dict, step_index: int) -> pd.DataFrame:
     return df.groupby(by, as_index=False).agg(agg)
 
 
+def _op_hierarchy(df: pd.DataFrame, op: dict, step_index: int) -> pd.DataFrame:
+    """Multi-level rollup for DatatableControl's "Tree Rows" feature
+    (frontend buildTreeRows, which nests any flat id/parentId table): unlike
+    `groupby` above, which collapses to one row per group, this keeps the
+    original rows too, as the deepest level's children -- e.g. `by`=
+    ["Global Region", "Region"] produces one synthetic row per distinct
+    Global Region (parentId=None), one per distinct (Global Region, Region)
+    pair (parented to its Global Region row), and then every original row
+    (parented to its own Region row). `agg` (same column->function shape as
+    groupby, optional/may be empty) is computed per level the same way, so a
+    Global Region row's aggregate spans every row under it, and a Region
+    row's spans just its own. Every output row gets synthetic "id"/"parentId"
+    columns (overwriting same-named input columns, same convention
+    DatatableControl's own default treeIdField/treeParentField already
+    expect) -- a group row otherwise only has its `by`-columns-so-far plus
+    `agg`'s outputs, every other column blank, matching groupby's own
+    "unconfigured column -> blank" convention; a leaf row keeps every
+    original column untouched.
+
+    Every row also gets a "nodeLabel" column: a group row's own distinguishing
+    value -- the last (deepest) `by` column reached at its level, e.g. a
+    Global Region row's nodeLabel is its Global Region, a Region row's is its
+    Region -- never the full ancestor path, since DatatableControl.treeLabelField
+    already renders at the node's own indent, with ancestors visible as their
+    own rows above it. A leaf row's nodeLabel is the same: `by`'s last
+    (deepest) column, so e.g. leaves nested under a Region row display their
+    own Region, matching their parent group's own label convention.
+
+    `mergeSingleLeaf` (optional, default off): a deepest-level group node
+    with exactly one leaf under it carries no information that leaf doesn't
+    already have (same `by`-column values) plus the leaf's own other
+    columns -- so instead of a parent row immediately followed by its single,
+    largely-redundant child, fold the leaf's columns into the group row and
+    drop the leaf (see _merge_single_leaf_groups). A group with more than one
+    leaf is left exactly as-is, since there both rows carry distinct
+    information.
+    """
+    by = op.get('by')
+    agg = op.get('agg') or {}
+    _require(isinstance(by, list) and by, step_index, 'at least one "group by" column is required.')
+    _columns_exist(df, by, step_index)
+    if agg:
+        _columns_exist(df, list(agg.keys()), step_index)
+        bad_funcs = [f for f in agg.values() if f not in _AGG_FUNCTIONS]
+        _require(not bad_funcs, step_index, f'unknown aggregation(s): {", ".join(map(str, bad_funcs))}')
+
+    df = df.reset_index(drop=True)
+    id_by_key: dict[tuple, str] = {}
+    group_rows: list[dict] = []
+    for level in range(len(by)):
+        cols = by[: level + 1]
+        # groupby(...).agg(...) already drops a NaN-containing key by default
+        # (pandas' own dropna=True) -- drop_duplicates doesn't, so without
+        # this a row missing one of `cols` would otherwise mint a node whose
+        # id literally ends "::nan" (str(float('nan')) == 'nan'). Matching
+        # groupby's default here keeps the two branches' row-omission policy
+        # consistent regardless of whether `agg` happens to be set.
+        grouped = df.groupby(cols, as_index=False).agg(agg) if agg else df[cols].dropna(subset=cols).drop_duplicates()
+        for _, row in grouped.iterrows():
+            key = tuple(row[c] for c in cols)
+            node_id = f'h{level}::' + '::'.join(str(v) for v in key)
+            id_by_key[key] = node_id
+            record = row.to_dict()
+            record['id'] = node_id
+            record['parentId'] = id_by_key.get(key[:-1]) if level > 0 else None
+            record['nodeLabel'] = key[-1]
+            group_rows.append(record)
+
+    leaves = df.copy()
+    leaves['id'] = [f'leaf::{i}' for i in leaves.index]
+    leaves['parentId'] = [id_by_key.get(key) for key in df[by].itertuples(index=False, name=None)]
+    leaves['nodeLabel'] = df[by[-1]]
+
+    if op.get('mergeSingleLeaf'):
+        group_rows, leaves = _merge_single_leaf_groups(group_rows, leaves)
+
+    return pd.concat([pd.DataFrame(group_rows), leaves], ignore_index=True, sort=False)
+
+
+def _merge_single_leaf_groups(group_rows: list[dict], leaves: pd.DataFrame) -> tuple[list[dict], pd.DataFrame]:
+    """A leaf's "parentId" always names a deepest-level group (by construction
+    above, every leaf's key is the full `by` tuple) -- so a group with
+    exactly one leaf is foldable: that leaf already carries the group's own
+    `by`-column values plus everything else, so keep the leaf's data but the
+    group's own id/parentId/nodeLabel, and drop the now-redundant leaf row.
+    A group with zero (orphaned by a NaN `by` value -- see the dropna note
+    above) or multiple leaves is returned untouched.
+    """
+    counts = leaves['parentId'].value_counts()
+    singleton_parent_ids = set(counts[counts == 1].index)
+    if not singleton_parent_ids:
+        return group_rows, leaves
+
+    leaf_by_parent = {row['parentId']: row for row in leaves.to_dict(orient='records') if row['parentId'] in singleton_parent_ids}
+    merged_rows = [
+        {**leaf_by_parent[record['id']], 'id': record['id'], 'parentId': record['parentId'], 'nodeLabel': record['nodeLabel']}
+        if record['id'] in leaf_by_parent
+        else record
+        for record in group_rows
+    ]
+    remaining_leaves = leaves[~leaves['parentId'].isin(singleton_parent_ids)]
+    return merged_rows, remaining_leaves
+
+
 def _op_sort(df: pd.DataFrame, op: dict, step_index: int) -> pd.DataFrame:
     by = op.get('by')
     _require(isinstance(by, list) and by, step_index, 'at least one "sort by" column is required.')
@@ -156,6 +260,7 @@ _OPS = {
     'drop': _op_drop,
     'filter': _op_filter,
     'groupby': _op_groupby,
+    'hierarchy': _op_hierarchy,
     'sort': _op_sort,
 }
 

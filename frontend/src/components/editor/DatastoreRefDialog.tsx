@@ -52,6 +52,8 @@ function refToDatastore(ref: PanelDatastoreRef): Datastore & { source_datastore_
     source_datastore: ref.source_datastore ?? '',
     source_datastore_scope: ref.source_datastore_scope,
     default_params: ref.default_params ?? {},
+    postprocessor_enabled: ref.postprocessor_enabled ?? false,
+    postprocessor_ops: ref.postprocessor_ops ?? [],
     api_mode: 'none',
     refresh_mode: 'on_demand',
     cron_schedule: '',
