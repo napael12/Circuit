@@ -18,6 +18,21 @@ interface CategoryNode {
   subcategories: string[]
 }
 
+const SIDEBAR_COLLAPSED_STORAGE_KEY = 'breadboard-sidebar-collapsed'
+
+function loadInitialCollapsed(): boolean {
+  // specs/circuit.md follow-up: ?sidebar=collapsed (from "Open in New
+  // Window") wins over the remembered preference -- a fresh viewer window
+  // always starts collapsed regardless of what the main window last left
+  // the sidebar as.
+  if (new URLSearchParams(window.location.search).get('sidebar') === 'collapsed') return true
+  try {
+    return localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
 /** Distinct category -> sorted distinct subcategory names, from the panel list's own category/subcategory fields -- no separate endpoint, since /panels/ already carries them. */
 function buildCategoryTree(panels: Panel[]): CategoryNode[] {
   const subsByCategory = new Map<string, Set<string>>()
@@ -42,12 +57,20 @@ function buildCategoryTree(panels: Panel[]): CategoryNode[] {
  * `?view=`/`category=`/`subcategory=` links so the URL stays shareable.
  */
 export function AppSidebar() {
-  // specs/circuit.md follow-up: a panel opened via "Open in New Window"
-  // appends ?sidebar=collapsed so the fresh window starts collapsed rather
-  // than re-showing the full nav chrome -- read once at mount (this
-  // component never remounts across in-app navigation, so this only ever
-  // reflects the URL the window/tab was first loaded with).
-  const [collapsed, setCollapsed] = useState(() => new URLSearchParams(window.location.search).get('sidebar') === 'collapsed')
+  // Sticky across reloads/sessions (localStorage), except a fresh window
+  // opened via "Open in New Window" (?sidebar=collapsed) always starts
+  // collapsed -- see loadInitialCollapsed. Read once at mount; this
+  // component never remounts across in-app navigation.
+  const [collapsed, setCollapsedState] = useState(loadInitialCollapsed)
+
+  function setCollapsed(value: boolean) {
+    setCollapsedState(value)
+    try {
+      localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, value ? '1' : '0')
+    } catch {
+      // localStorage unavailable (private browsing, etc.) -- state just won't persist.
+    }
+  }
   const [categoriesOpen, setCategoriesOpen] = useState(false)
   const [openCategories, setOpenCategories] = useState<Record<string, boolean>>({})
   const [panels, setPanels] = useState<Panel[]>([])

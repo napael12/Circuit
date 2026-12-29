@@ -1,0 +1,355 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://breadboard.local/schemas/dashboard_content.schema.json",
+  "title": "Breadboard dashboard content",
+  "description": "Shape of the `content` argument to the create_dashboard/update_dashboard MCP tools (Panel.content / PanelContent in frontend/src/api/types.ts). Mirrors the code exactly, not a paraphrase -- regenerate this file from types.ts if that drifts.",
+  "type": "object",
+  "required": ["parameters", "datastores", "content"],
+  "additionalProperties": false,
+  "properties": {
+    "parameters": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/PanelParameter" }
+    },
+    "datastores": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/PanelDatastoreRef" }
+    },
+    "content": {
+      "type": "array",
+      "description": "Exactly one 'layout' root node.",
+      "minItems": 1,
+      "maxItems": 1,
+      "items": {
+        "allOf": [
+          { "$ref": "#/$defs/PanelNode" },
+          { "properties": { "type": { "const": "layout" } } }
+        ]
+      }
+    },
+    "drilldowns": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/PanelDrilldown" }
+    },
+    "links": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/PanelLink" }
+    }
+  },
+  "$defs": {
+    "PanelParameter": {
+      "type": "object",
+      "required": ["name", "label"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "label": { "type": "string" },
+        "defaultValue": { "type": "string", "description": "Ignored when inputType=calendar and calendarDefaultExpr is set." },
+        "value": { "type": "string", "description": "Runtime-only; never set this when authoring." },
+        "hidden": { "type": "boolean", "description": "Still usable in substitution/datastore params, just hidden from the Parameters dialog/status bar." },
+        "datastore": { "type": "string", "description": "Name of a PanelContent.datastores entry supplying this parameter's options (inputType selector-single/selector-multi, or the legacy no-inputType lookup-table fallback)." },
+        "selectorColumn": { "type": "string", "description": "Which datastore column supplies the option value. Default: first column." },
+        "displayColumn": { "type": "string", "description": "Which datastore column is shown to the user in place of selectorColumn's value." },
+        "addToHeader": { "type": "boolean" },
+        "headerWidth": { "type": "number", "description": "Pixels. Only used when addToHeader is true." },
+        "inputType": { "enum": ["calendar", "range", "selector-single", "selector-multi", "toggle"] },
+        "rangeMin": { "type": "number" },
+        "rangeMax": { "type": "number" },
+        "rangeStep": { "type": "number" },
+        "displayTicks": { "type": "boolean" },
+        "toggleValues": { "type": "string", "description": "\"<on>|<off>\", e.g. \"yes|no\". Default \"true|false\"." },
+        "selectorDelimiter": { "type": "string", "description": "Default \",\"." },
+        "selectorEnclosure": { "type": "string", "description": "Default \"'\". Set to \"\" explicitly for no enclosure." },
+        "calendarFormat": { "type": "string", "description": "date-fns pattern. Default \"yyyy-MM-dd\"." },
+        "calendarDefaultExpr": { "type": "string", "description": "Relative-date expression resolved on load, e.g. \"today\", \"today+3 day\", \"today-5 business day\". Takes priority over defaultValue when valid." }
+      }
+    },
+    "PostprocessorOp": {
+      "description": "specs/datastore-postprocessor.md step. `expr` is a simpleeval expression over other column names, not Python.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["type", "column", "expr"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "assign" },
+            "column": { "type": "string" },
+            "expr": { "type": "string" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "mapping"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "rename" },
+            "mapping": { "type": "object", "additionalProperties": { "type": "string" } }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "columns"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "drop" },
+            "columns": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "expr"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "filter" },
+            "expr": { "type": "string" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "by", "agg"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "groupby" },
+            "by": { "type": "array", "items": { "type": "string" } },
+            "agg": { "type": "object", "additionalProperties": { "type": "string" } }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "by", "agg"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "hierarchy" },
+            "by": { "type": "array", "items": { "type": "string" } },
+            "agg": { "type": "object", "additionalProperties": { "type": "string" } },
+            "mergeSingleLeaf": { "type": "boolean" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "by", "ascending"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "sort" },
+            "by": { "type": "array", "items": { "type": "string" } },
+            "ascending": { "type": "boolean" }
+          }
+        }
+      ]
+    },
+    "PanelDatastoreRef": {
+      "description": "scope=global just references a shared Datastore by id (in `name`). scope=local carries a full Datastore field set inline, always on-demand (no cron).",
+      "type": "object",
+      "required": ["id", "name", "scope"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string", "description": "For scope=global this IS the global Datastore's id. This is the name content nodes reference in their own `datastore` field." },
+        "scope": { "enum": ["global", "local"] },
+        "source_type": { "enum": ["query", "serialized"] },
+        "access_type": { "enum": ["http", "s3", "file", "datastore", "embedded", ""] },
+        "connection": { "type": "string", "description": "type=sql connection (source_type=query) or type=http/s3 connection (source_type=serialized)." },
+        "inline_sql": { "type": "string" },
+        "row_limit": { "type": "integer", "minimum": 0 },
+        "object_key": { "type": "string" },
+        "object_url": { "type": "string" },
+        "body": { "type": "string", "description": "Test/troubleshooting raw-content override." },
+        "data_url": { "type": "string" },
+        "request_method": { "enum": ["GET", "POST"] },
+        "request_params": { "type": "object", "additionalProperties": { "type": "string" } },
+        "request_headers": { "type": "object", "additionalProperties": { "type": "string" } },
+        "request_body": { "type": "string" },
+        "file_path": { "type": "string" },
+        "file_expression": { "type": "string" },
+        "source_datastore": { "type": "string", "description": "access_type=datastore only: the referenced datastore's `name` (not id), resolved per source_datastore_scope." },
+        "source_datastore_scope": { "enum": ["global", "local"] },
+        "renderer_type": { "enum": ["none", "json", "xml", "delimited", "fixed_width"] },
+        "renderer_config": { "type": "object", "description": "Shape depends on renderer_type -- see datastore.schema.json's Datastore.renderer_config for the per-type fields." },
+        "default_params": { "type": "object", "additionalProperties": { "type": "string" } },
+        "postprocessor_enabled": { "type": "boolean" },
+        "postprocessor_ops": { "type": "array", "items": { "$ref": "#/$defs/PostprocessorOp" } }
+      }
+    },
+    "DatatableHighlightRule": {
+      "type": "object",
+      "required": ["id", "mode", "columns", "direction", "n", "color"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "mode": { "enum": ["row", "column"] },
+        "columns": { "type": "array", "items": { "type": "string" }, "description": "Field names; mode=column uses only columns[0]." },
+        "direction": { "enum": ["top", "bottom"] },
+        "n": { "type": "integer", "minimum": 1 },
+        "color": { "type": "string", "description": "Key into datatableUtils.tsx's HIGHLIGHT_COLORS." }
+      }
+    },
+    "DatatableColorScaleRule": {
+      "type": "object",
+      "required": ["id", "mode", "columns", "scale"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "mode": { "enum": ["row", "column"] },
+        "columns": { "type": "array", "items": { "type": "string" }, "description": "Field names; mode=column uses only columns[0]." },
+        "scale": { "enum": ["sequential", "diverging"] },
+        "scheme": { "type": "string", "description": "Key into datatableUtils.tsx's COLOR_SCALE_SCHEMES." }
+      }
+    },
+    "PanelNode": {
+      "description": "One node of the content/drilldown layout tree. Which properties actually apply depends on `type` -- see each property's own description. layout/tab contain `components` (child PanelNode[]); datatable/chart/pivot/kpi contain `columns` (their own column/field PanelNode[]); plotly-chart contains `plotly-trace` children via `components` is NOT used there -- see plotlyConfig/traceConfig instead.",
+      "type": "object",
+      "required": ["id", "type"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "type": {
+          "enum": [
+            "layout", "tab", "datatable", "chart", "datatable-column", "chart-column",
+            "pivot", "pivot-column", "plotly-chart", "plotly-trace", "html", "kpi",
+            "kpi-column", "parameters"
+          ]
+        },
+        "title": { "type": "string", "description": "May contain ${param} tokens." },
+        "icon": { "type": "string", "description": "layout/datatable/chart/pivot/plotly-chart/html/kpi/parameters: key into utils/tabIcons.ts' TAB_ICONS, shown when this node is a direct child of a 'tab'." },
+        "hideTitle": { "type": "boolean", "description": "datatable/chart/pivot/plotly-chart/html/kpi: hides the leaf control's own card-header title." },
+
+        "weight": { "type": "number", "description": "layout: flex weight among siblings (or a fixed-size multiplier under scrollable)." },
+        "direction": { "enum": ["horizontal", "vertical"], "description": "layout: row vs column for children (default horizontal). parameters: field list direction (default vertical)." },
+        "parameterNames": { "type": "array", "items": { "type": "string" }, "description": "parameters only: which panel parameters this control shows, and in what order. Default: every non-hidden parameter." },
+        "resizable": { "type": "boolean", "description": "layout only." },
+        "collapsible": { "type": "boolean", "description": "layout only: each direct child gets a collapse/expand toggle." },
+        "scrollable": { "type": "boolean", "description": "layout only: children keep fixed size and the container scrolls. Forces resizable off." },
+        "displayTitle": { "type": "boolean", "description": "layout only: whether `title` renders. Default true." },
+
+        "position": { "enum": ["top", "bottom", "left", "right"], "description": "tab only." },
+        "tabStyle": { "enum": ["basic", "line"], "description": "tab only. Default 'basic'." },
+
+        "components": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/PanelNode" },
+          "description": "layout -> layout/tab/datatable/chart/pivot/plotly-chart/html/kpi children. tab -> same minus layout/tab."
+        },
+
+        "datastore": { "type": "string", "description": "datatable/chart/plotly-chart(legacy)/kpi: PanelDatastoreRef.name feeding this control." },
+        "pagination": { "type": "integer", "minimum": 0, "description": "datatable: rows per page; 0/unset = no pagination." },
+        "filter": { "type": "boolean", "description": "datatable." },
+        "footer": { "type": "boolean", "description": "datatable: show totals row, aggregated per datatable-column.totalExpession." },
+        "totalsPosition": { "enum": ["subheader"], "description": "datatable, footer=true only. Default renders at the bottom." },
+        "stickyHeader": { "type": "boolean", "description": "datatable." },
+        "hideHeader": { "type": "boolean", "description": "datatable: omit the column header row entirely." },
+        "showStatusBadge": { "type": "boolean", "description": "datatable/chart/plotly-chart/kpi/pivot: show the on-demand/scheduled corner badge." },
+        "resizableColumns": { "type": "boolean", "description": "datatable." },
+        "denseLayout": { "type": "boolean", "description": "datatable. Default true." },
+        "stripedRows": { "type": "boolean", "description": "datatable." },
+        "movableColumns": { "type": "boolean", "description": "datatable." },
+        "cellLines": { "type": "boolean", "description": "datatable." },
+        "signalOnUpdate": {
+          "description": "datatable: flashes a cell when its value changes between data updates. Requires a unique 'id' field per row.",
+          "oneOf": [
+            { "type": "boolean" },
+            { "enum": ["neutral", "green-up-red-down", "red-up-green-down"] }
+          ]
+        },
+        "transpose": { "type": "boolean", "description": "datatable: display-only transpose (max 10 source rows)." },
+        "transposeCellMinWidth": { "type": "number", "description": "datatable transpose only: min width (px) of each value cell." },
+        "treeRows": { "type": "boolean", "description": "datatable." },
+        "treeIdField": { "type": "string", "description": "datatable treeRows only." },
+        "treeParentField": { "type": "string", "description": "datatable treeRows only." },
+        "treeLabelField": { "type": "string", "description": "datatable treeRows only: field labeling each tree node in the first column." },
+        "collapseTreeOnOpen": { "type": "boolean", "description": "datatable treeRows/grouping only." },
+        "highlightRules": { "type": "array", "items": { "$ref": "#/$defs/DatatableHighlightRule" }, "description": "datatable only." },
+        "colorScaleRules": { "type": "array", "items": { "$ref": "#/$defs/DatatableColorScaleRule" }, "description": "datatable only." },
+        "chartType": { "enum": ["line", "bar", "pie"], "description": "chart only." },
+
+        "rowTotals": { "type": "boolean", "description": "pivot: extra Grand Total column." },
+        "columnTotals": { "type": "boolean", "description": "pivot: extra Grand Total row." },
+
+        "columns": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/PanelNode" },
+          "description": "datatable/chart/pivot/kpi: their own datatable-column/chart-column/pivot-column/kpi-column children. plotly-chart: plotly-trace children."
+        },
+
+        "field": { "type": "string", "description": "kpi-column: source datastore field, default bodyValue lookup key." },
+        "fieldDisplay": { "type": "string" },
+        "dataType": { "enum": ["str", "number", "datetime", "date", "badge"] },
+        "dataFormat": { "type": "string", "description": "e.g. \"0,000.00\" for numbers; \"yyyy-MM-dd\" / \"yyyyMMdd HH:mm\" for date/datetime." },
+        "humanReadable": { "type": "boolean", "description": "dataType=number only: abbreviates per thousand/million/billion, overrides dataFormat." },
+        "widthMin": { "type": "number" },
+        "widthMax": { "type": "number" },
+        "align": { "enum": ["left", "right", "middle"] },
+        "parameter": { "type": "string", "description": "datatable-column only: clicking a cell sets this panel parameter." },
+        "filterType": { "enum": ["text", "selector"] },
+        "style": { "type": "string", "description": "datatable-column: CSS declarations applied to every cell in the column, e.g. \"color: gray; font-weight: bold\"." },
+        "useAsRowStyle": { "type": "boolean", "description": "datatable-column: treats this column's value as CSS for the row's <tr> instead of rendering it as a cell." },
+        "transposeHeaderStyle": { "type": "string", "description": "datatable-column, transpose only: CSS for the label cell." },
+        "transposeHeaderMinWidth": { "type": "number", "description": "datatable-column, transpose only." },
+        "totalExpession": { "type": "string", "description": "datatable-column: totals-row aggregate expression, e.g. sum, avg, min(5), sum(max(abs(10))). See specs/totals-function.md." },
+        "totalLabel": { "type": "string", "description": "datatable-column: literal text shown in this column's totals-row cell, e.g. \"Total:\"." },
+        "pinnable": { "type": "boolean" },
+        "hidden": { "type": "boolean", "description": "datatable-column: excludes the column from the rendered table entirely." },
+        "groupFunction": { "enum": ["value", "sum", "min", "max", "avg", "count"], "description": "datatable-column: turns on grouping for the whole table. At most one column should be 'value'." },
+
+        "role": { "enum": ["index", "column", "value"], "description": "pivot-column: which pivot axis this field feeds. Sibling order (same role) sets nesting order." },
+        "aggrFunction": { "enum": ["sum", "avg", "min", "max", "count"], "description": "pivot-column role=value only." },
+        "sort": { "enum": ["none", "asc", "desc"], "description": "pivot-column role=index/column only." },
+        "subtotal": { "type": "boolean", "description": "pivot-column role=index/column only." },
+
+        "drilldownIds": { "type": "array", "items": { "type": "string" }, "description": "datatable/chart/pivot/plotly-chart/html/kpi: ids of PanelContent.drilldowns openable from this control's context menu." },
+        "linkIds": { "type": "array", "items": { "type": "string" }, "description": "datatable/chart/pivot/plotly-chart/html/kpi: ids of PanelContent.links openable from this control's context menu." },
+
+        "plotlyConfig": { "description": "plotly-chart: JSON merged into Plotly's layout/traces[i]. `data` is a hand-authored array of complete Plotly trace objects, each resolved like plotly-trace's traceConfig (use qualified \"#datastoreName.column#\" tokens here -- there's no bound `datastore` field for this control)." },
+        "traceConfig": { "description": "plotly-trace: this trace's Plotly object, authored as JSON.parse output. String values of the form \"#columnName#\" or \"#datastoreName.columnName#\" become per-row arrays from that datastore column; mixed text+token strings become per-row formatted strings; any other string gets ${param} substitution. Reserved keys `series`/`seriesField` filter which rows feed this trace." },
+        "series": { "type": "string", "description": "plotly-trace, legacy fallback only -- prefer traceConfig's own series/seriesField keys." },
+        "seriesField": { "type": "string", "description": "plotly-trace, legacy fallback only." },
+        "xColumns": { "type": "string", "description": "plotly-trace, legacy only -- no longer editable via the property panel." },
+        "xField": { "type": "string", "description": "plotly-trace, legacy only." },
+        "yField": { "type": "string", "description": "plotly-trace, legacy only." },
+        "traceType": { "type": "string", "description": "plotly-trace, legacy only." },
+        "traceMode": { "type": "string", "description": "plotly-trace, legacy only." },
+        "colorField": { "type": "string", "description": "plotly-trace, legacy only." },
+        "sizeField": { "type": "string", "description": "plotly-trace, legacy only." },
+        "textField": { "type": "string", "description": "plotly-trace, legacy only." },
+        "lineColor": { "type": "string", "description": "plotly-trace, legacy only." },
+        "lineWidth": { "type": "number", "description": "plotly-trace, legacy only." },
+
+        "body": { "type": "string", "description": "html only: sanitized HTML (DOMPurify strips <script>/on* handlers) after ${param} substitution." },
+
+        "headerValue": { "type": "string", "description": "kpi-column: text in the card header. Either an exact key of the row, or literal text with ${param}." },
+        "headerStyle": { "type": "string", "description": "kpi-column header CSS. Also reused by datatable: CSS for every column header cell." },
+        "bodyValue": { "type": "string", "description": "kpi-column: text in the card body, same resolution as headerValue. Defaults to `field`'s own value." },
+        "bodyStyle": { "type": "string", "description": "kpi-column body CSS." },
+        "footerValue": { "type": "string", "description": "kpi-column: text in the card footer. Blank omits the footer." },
+        "footerStyle": { "type": "string", "description": "kpi-column footer CSS. Also reused by datatable: CSS for the totals-row cells." }
+      }
+    },
+    "PanelDrilldown": {
+      "description": "specs/drilldown.md: a separate named tree, same node types/rules as content's own root, rendered only in a popup. Shares the panel's own parameters/datastores.",
+      "type": "object",
+      "required": ["id", "name", "root"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "root": {
+          "allOf": [
+            { "$ref": "#/$defs/PanelNode" },
+            { "properties": { "type": { "const": "layout" } } }
+          ]
+        }
+      }
+    },
+    "PanelLink": {
+      "description": "specs/link.md: a named external URL a control can open on demand. `url` may reference ${param} tokens.",
+      "type": "object",
+      "required": ["id", "name", "url", "target"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "url": { "type": "string" },
+        "target": { "enum": ["tab", "window"] }
+      }
+    }
+  }
+}

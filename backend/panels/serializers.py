@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from .models import Panel, PanelUsage
+from .validation import validate_panel_content_shape
 
 
 class PanelSerializer(serializers.ModelSerializer):
@@ -47,6 +48,12 @@ class PanelSerializer(serializers.ModelSerializer):
             qs = qs.exclude(pk=self.instance.pk)
         if qs.exists():
             raise serializers.ValidationError('This slug is already in use.')
+        return value
+
+    def validate_content(self, value):
+        error = validate_panel_content_shape(value)
+        if error:
+            raise serializers.ValidationError(error)
         return value
 
 

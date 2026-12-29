@@ -3,8 +3,6 @@
 # public instance is known -- that one is left as a template for real
 # credentials), so the manager UI has something to click "Test" on out of
 # the box.
-import tempfile
-
 from django.db import migrations
 
 
@@ -34,21 +32,15 @@ def create_samples(apps, schema_editor):
         dict(
             id='sample-rest',
             description='JSONPlaceholder -- public fake REST API for testing, no auth',
-            type='rest',
+            type='http',
             url='https://jsonplaceholder.typicode.com',
-            config={'method': 'GET', 'auth_type': 'none'},
+            config={'auth_type': 'none'},
         ),
         dict(
             id='sample-s3',
             description='NOAA GOES-16 public Open Data bucket, anonymous access',
             type='s3',
             config={'region': 'us-east-1', 'bucket': 'noaa-goes16'},
-        ),
-        dict(
-            id='sample-file',
-            description='Local temp directory (demonstrates the File connection type)',
-            type='file',
-            config={'file_path': tempfile.gettempdir()},
         ),
     ]
 

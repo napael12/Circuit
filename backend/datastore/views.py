@@ -1,8 +1,10 @@
+from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.viewsets import ModelViewSet
 
+from apikeys.authentication import ApiKeyAuthentication
 from breadboard.access import visible_queryset
 from breadboard.permissions import DatastoreRoleAccess, IsAdminOrReadOnly
 from breadboard.slugs import unique_slug_id
@@ -34,6 +36,9 @@ class DatastoreViewSet(ModelViewSet):
     queryset = Datastore.objects.all()
     serializer_class = DatastoreSerializer
     permission_classes = [IsAdminOrReadOnly, DatastoreRoleAccess]
+    # See panels.views.PanelViewSet: also reachable with a personal API key
+    # (specs/mcp_interface.md), same permission classes either way.
+    authentication_classes = [SessionAuthentication, ApiKeyAuthentication]
 
     def get_queryset(self):
         qs = super().get_queryset()

@@ -81,10 +81,6 @@ function parseListChecked(input: string): { values: string[]; unterminatedQuote:
   return { values: out.map((s) => s.trim()).filter(Boolean), unterminatedQuote: inQuotes }
 }
 
-function parseList(input: string): string[] {
-  return parseListChecked(input).values
-}
-
 function formatList(values: string[]): string {
   return values.map((v) => (v.includes(',') ? `"${v.replace(/"/g, '""')}"` : v)).join(', ')
 }

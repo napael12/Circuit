@@ -4,11 +4,13 @@ from datetime import timedelta
 from django.db.models import Count, Max, Min, OuterRef, Q, Subquery
 from django.http import Http404, HttpResponse
 from django.utils import timezone
+from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.viewsets import ModelViewSet
 
+from apikeys.authentication import ApiKeyAuthentication
 from breadboard.access import visible_queryset
 from breadboard.permissions import DashboardRoleAccess, IsAdmin, IsAdminOrReadOnly
 from breadboard.slugs import unique_slug_id
@@ -16,6 +18,7 @@ from datastore.services import datastore_from_dict, run_datastore
 
 from .models import Panel, PanelFavorite, PanelUpdate, PanelUsage
 from .serializers import PanelSerializer
+from .validation import validate_panel_content_shape
 
 # specs/panel_tracking.md's "full history" cap -- a real deployment's usage
 # log can grow indefinitely, and this dialog is a snapshot view, not a
@@ -43,6 +46,10 @@ class PanelViewSet(ModelViewSet):
     )
     serializer_class = PanelSerializer
     permission_classes = [IsAdminOrReadOnly, DashboardRoleAccess]
+    # Session auth (the default) covers the browser Manager app; ApiKeyAuthentication
+    # (specs/mcp_interface.md) lets a personal API key drive the same endpoints --
+    # e.g. the MCP server -- subject to the exact same permission classes above.
+    authentication_classes = [SessionAuthentication, ApiKeyAuthentication]
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -317,27 +324,16 @@ class PanelViewSet(ModelViewSet):
         content = payload['content'] if has_wrapper else payload
 
         # Same shape check as the editor's own paste-JSON dialog (see
-        # frontend isPanelContent) -- without this, an uploaded file that
-        # doesn't match specs/panel_design.md's shape (missing
-        # parameters/datastores, no single 'layout' root, ...) was silently
-        # saved as-is and only surfaced once someone opened it in the Editor,
-        # which assumes the shape and crashes with no error boundary to
-        # catch it (a blank page, not an error message).
-        content_list = content.get('content') if isinstance(content, dict) else None
-        is_valid_shape = (
-            isinstance(content, dict)
-            and isinstance(content.get('parameters'), list)
-            and isinstance(content.get('datastores'), list)
-            and isinstance(content_list, list)
-            and len(content_list) == 1
-            and isinstance(content_list[0], dict)
-            and content_list[0].get('type') == 'layout'
-        )
-        if not is_valid_shape:
-            return Response(
-                {'detail': "Not a valid dashboard export: expected parameters/datastores arrays and a single 'layout' root."},
-                status=400,
-            )
+        # frontend isPanelContent) and PanelSerializer.validate_content --
+        # without this, an uploaded file that doesn't match specs/
+        # panel_design.md's shape (missing parameters/datastores, no single
+        # 'layout' root, ...) was silently saved as-is and only surfaced
+        # once someone opened it in the Editor, which assumes the shape and
+        # crashes with no error boundary to catch it (a blank page, not an
+        # error message).
+        shape_error = validate_panel_content_shape(content)
+        if shape_error:
+            return Response({'detail': shape_error}, status=400)
 
         defaults = {
             'name': request.data.get('name', request.data['id']),

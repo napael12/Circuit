@@ -1,0 +1,169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://breadboard.local/schemas/datastore.schema.json",
+  "title": "Breadboard Datastore",
+  "description": "Shape of a Datastore record (GET /api/datastores/{id}/, and preview_datastore's underlying object). Mirrors frontend/src/api/types.ts' Datastore interface and backend/datastore/models.py -- regenerate this file from those if they drift. Fields marked read-only are returned by the API but ignored/rejected on write; there is currently no create/update-datastore MCP tool, this is reference for interpreting get_datastore/list_datastores output and for authoring PanelDatastoreRef.scope=local entries in dashboard_content.schema.json (same fields, minus id/timestamps/allowed_roles).",
+  "type": "object",
+  "required": ["id", "source_type"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "maxLength": 30, "description": "Primary key and display name -- no separate name field." },
+    "source_type": {
+      "enum": ["query", "serialized"],
+      "description": "'query': a SQL query via a type=sql/snowflake connection. 'serialized': fetch raw content (HTTP/S3/file/another datastore/embedded) then parse it with a renderer."
+    },
+    "access_type": {
+      "enum": ["http", "s3", "file", "datastore", "embedded", ""],
+      "description": "source_type=serialized only: where its raw content comes from."
+    },
+    "connection": {
+      "type": ["string", "null"],
+      "description": "source_type=query: a type=sql/snowflake connection id. source_type=serialized: a type=http connection (access_type=http, optional) or type=s3 connection (access_type=s3, required). Unused for access_type=file/datastore/embedded."
+    },
+    "sql_def": { "type": ["string", "null"], "description": "source_type=query only: id of a saved catalog.SqlDef. Used instead of inline_sql when set." },
+    "inline_sql": { "type": "string", "description": "source_type=query only, used when sql_def is unset. Supports ${param} (falls back to Settings, dotted keys, ${env.NAME})." },
+    "row_limit": { "type": ["integer", "null"], "minimum": 0 },
+    "cache_seconds": { "type": ["integer", "null"], "minimum": 0, "description": "Result cache term, keyed by datastore + all input params. null/0 = no caching." },
+    "object_key": { "type": "string", "description": "source_type=serialized + access_type=s3: object key/path within the connection's bucket, used when object_url is blank. Supports ${param}." },
+    "object_url": { "type": "string", "description": "source_type=serialized + access_type=s3: a full s3:// URI or https S3 URL, tried instead of connection+object_key when set. Supports ${param}." },
+    "body": { "type": "string", "description": "source_type=serialized: test/troubleshooting raw-content override -- when non-blank, parsed directly instead of fetching from access_type's source. Supports ${param}." },
+    "data_url": { "type": "string", "description": "source_type=serialized + access_type=http: request URL, used as-is. Supports ${param}." },
+    "request_method": { "enum": ["GET", "POST"], "description": "source_type=serialized + access_type=http only." },
+    "request_params": { "type": "object", "additionalProperties": { "type": "string" }, "description": "source_type=serialized + access_type=http only: query/form params merged into the request. Each value supports ${param}." },
+    "request_headers": { "type": "object", "additionalProperties": { "type": "string" }, "description": "source_type=serialized + access_type=http only: HTTP headers merged on top of the connection's own. Each value supports ${param}." },
+    "request_body": { "type": "string", "description": "source_type=serialized + access_type=http only: raw POST body (JSON/text/XML). Supports ${param}." },
+    "file_path": { "type": "string", "description": "source_type=serialized + access_type=file only: a server-local directory. Supports ${param}." },
+    "file_expression": { "type": "string", "description": "source_type=serialized + access_type=file only: filename and/or regex selecting one file within file_path. Supports ${param}." },
+    "source_datastore": { "type": "string", "maxLength": 30, "description": "source_type=serialized + access_type=datastore only: id of another *global* Datastore whose own full output becomes this one's raw content. Supports ${param} (a literal, non-templated id is required to discover chained params statically)." },
+    "renderer_type": {
+      "enum": ["none", "json", "xml", "delimited", "fixed_width"],
+      "description": "How raw content (source_type=serialized) is turned into rows/columns. Unused for source_type=query."
+    },
+    "renderer_config": {
+      "type": "object",
+      "description": "Shape depends on renderer_type -- see the conditional blocks below."
+    },
+    "default_params": {
+      "type": "object",
+      "description": "name -> default value for any ${param} referenced anywhere in this datastore's own metadata."
+    },
+    "postprocessor_enabled": { "type": "boolean", "description": "specs/datastore-postprocessor.md: whether postprocessor_ops runs, applied after row_limit's slice." },
+    "postprocessor_ops": {
+      "type": "array",
+      "items": { "$ref": "dashboard_content.schema.json#/$defs/PostprocessorOp" },
+      "description": "Same PostprocessorOp shape as dashboard_content.schema.json."
+    },
+    "api_mode": {
+      "enum": ["none", "pull", "push"],
+      "description": "specs/api_datastore.md: public API-key pull/push access. 'push' is only valid for source_type=serialized using the json renderer."
+    },
+    "refresh_mode": { "enum": ["on_demand", "scheduled"] },
+    "cron_schedule": { "type": "string", "description": "Cron expression (min hour day month day_of_week), used when refresh_mode=scheduled." },
+    "idle_timeout_seconds": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "description": "refresh_mode=scheduled only: stop refreshing after this many seconds with no connected viewer (null/0 = never stop)."
+    },
+    "is_active": { "type": ["boolean", "null"], "readOnly": true, "description": "refresh_mode=scheduled only (null for on_demand) -- computed, not settable." },
+    "last_run_at": { "type": ["string", "null"], "format": "date-time", "readOnly": true },
+    "last_error": { "type": "string", "readOnly": true },
+    "created_at": { "type": "string", "format": "date-time", "readOnly": true },
+    "updated_at": { "type": "string", "format": "date-time", "readOnly": true },
+    "allowed_roles": {
+      "type": "array",
+      "items": { "type": "integer" },
+      "description": "specs/permissions.md: Role ids allowed to view/use this datastore. Empty = everyone. Automatically forced to match the effective connection's own allowed_roles when that connection is restricted."
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "renderer_type": { "const": "json" } } },
+      "then": {
+        "properties": {
+          "renderer_config": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "json_format": { "enum": ["records", "split", "values"], "description": "Default 'records'." },
+              "root_path": { "type": "string" },
+              "columns": {
+                "type": "array",
+                "items": { "$ref": "#/$defs/RendererColumn" },
+                "description": "JsonPath per column when json_format=records; name-only, by position, when split/values."
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "renderer_type": { "const": "xml" } } },
+      "then": {
+        "properties": {
+          "renderer_config": {
+            "type": "object",
+            "required": ["columns"],
+            "additionalProperties": false,
+            "properties": {
+              "root_path": { "type": "string" },
+              "columns": { "type": "array", "items": { "$ref": "#/$defs/RendererColumn" } }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "renderer_type": { "const": "delimited" } } },
+      "then": {
+        "properties": {
+          "renderer_config": {
+            "type": "object",
+            "required": ["delimiter", "has_header"],
+            "additionalProperties": false,
+            "properties": {
+              "delimiter": { "type": "string" },
+              "has_header": { "type": "boolean" },
+              "quote_char": { "type": "string" },
+              "columns": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "renderer_type": { "const": "fixed_width" } } },
+      "then": {
+        "properties": {
+          "renderer_config": {
+            "type": "object",
+            "required": ["fields"],
+            "additionalProperties": false,
+            "properties": {
+              "fields": { "type": "array", "items": { "$ref": "#/$defs/RendererField" } }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "RendererColumn": {
+      "type": "object",
+      "required": ["name", "path"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "path": { "type": "string", "description": "JsonPath (renderer_type=json) or XPath (renderer_type=xml)." }
+      }
+    },
+    "RendererField": {
+      "type": "object",
+      "required": ["name", "width"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "width": { "type": "number" }
+      }
+    }
+  }
+}

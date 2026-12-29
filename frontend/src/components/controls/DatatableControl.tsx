@@ -284,7 +284,7 @@ export function DatatableControl({ component, datastores, previewMode }: Control
       // instead of TanStack's own default of fully expanded. Only
       // meaningful for treeMode/isGrouped (there's nothing to
       // expand/collapse otherwise), but harmless to set regardless.
-      expanded: !component.collapseTreeOnOpen,
+      expanded: component.collapseTreeOnOpen ? {} : true,
       // A fixed pageSize when pagination isn't requested -- NOT derived from
       // rows.length, which would still be 0 (data hasn't loaded yet) on the
       // very first render this initialState applies to. Capped well below

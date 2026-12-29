@@ -42,6 +42,16 @@ export const CONNECTION_TYPE_ICONS: Record<ConnType, typeof Database> = {
   http: KeyRound,
 }
 
+/** Falls back to a generic icon for a `type` outside the current choices --
+ * e.g. legacy data from before a type was renamed/removed (see
+ * connections/migrations/0010_fix_legacy_sample_connection_types.py). Without
+ * this, indexing CONNECTION_TYPE_ICONS directly with such a value returns
+ * undefined, and rendering `<undefined />` crashes the whole page (React
+ * error #130) rather than just that one row. */
+export function connectionTypeIcon(type: string): typeof Database {
+  return CONNECTION_TYPE_ICONS[type as ConnType] ?? Database
+}
+
 const AUTH_TYPE_OPTIONS: { value: string; label: string }[] = [
   { value: 'none', label: 'None' },
   { value: 'basic', label: 'Basic (username, password)' },
@@ -107,7 +117,7 @@ export function ConnectionDialog({ initial, roles, onClose, onSaved }: Props) {
   const [id, setId] = useState(initial?.id ?? '')
   const [description, setDescription] = useState(initial?.description ?? '')
   const [type, setType] = useState<ConnType>(initial?.type ?? 'sql')
-  const TypeIcon = CONNECTION_TYPE_ICONS[type]
+  const TypeIcon = connectionTypeIcon(type)
 
   // --- SQL ---
   const [dialect, setDialect] = useState(initial?.dialect ?? 'postgresql+psycopg2')

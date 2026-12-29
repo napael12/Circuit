@@ -1,8 +1,15 @@
-from django.test import SimpleTestCase
+import json
+
+from django.contrib.auth import get_user_model
+from django.test import SimpleTestCase, TestCase
+
+from apikeys.models import ApiKey
 
 from .models import Datastore
 from .postprocessor import PostprocessorError, apply, apply_ops, validate_ops
 from .serializers import DatastoreSerializer
+
+User = get_user_model()
 
 
 class ApplyOpsTests(SimpleTestCase):
@@ -247,3 +254,43 @@ class SerializerValidationTests(SimpleTestCase):
             'postprocessor_ops': [{'type': 'sort', 'by': ['a']}],
         }
         self.assertEqual(serializer.validate(attrs), attrs)
+
+
+class DatastoreApiKeyAuthTests(TestCase):
+    """specs/mcp_interface.md: a personal API key must reach DatastoreViewSet
+    the same way a logged-in session does (list, and run the `data` action),
+    subject to the same IsAdminOrReadOnly permission on writes."""
+
+    def setUp(self):
+        self.viewer = User.objects.create_user('viewer')
+        secret, key_hash = ApiKey.generate()
+        ApiKey.objects.create(id='key-viewer', name='viewer', user=self.viewer, key_prefix=secret[:11], key_hash=key_hash)
+        self.viewer_key = secret
+        self.ds = Datastore.objects.create(
+            id='embedded-ds',
+            source_type=Datastore.SOURCE_SERIALIZED,
+            access_type=Datastore.ACCESS_EMBEDDED,
+            body=json.dumps([{'region': 'west', 'revenue': 100}]),
+            renderer_type=Datastore.RENDERER_JSON,
+        )
+
+    def test_api_key_can_list_datastores(self):
+        response = self.client.get('/api/datastores/', headers={'X-Api-Key': self.viewer_key})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([d['id'] for d in response.json()], ['embedded-ds'])
+
+    def test_api_key_can_run_data_action(self):
+        response = self.client.post(
+            f'/api/datastores/{self.ds.id}/data/', data=json.dumps({}), content_type='application/json',
+            headers={'X-Api-Key': self.viewer_key},
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()['data'], [{'region': 'west', 'revenue': 100}])
+
+    def test_api_key_without_admin_cannot_create_datastore(self):
+        body = {'id': 'new-ds', 'source_type': Datastore.SOURCE_SERIALIZED}
+        response = self.client.post(
+            '/api/datastores/', data=json.dumps(body), content_type='application/json',
+            headers={'X-Api-Key': self.viewer_key},
+        )
+        self.assertEqual(response.status_code, 403)

@@ -20,7 +20,7 @@ import type { ConnectionTestResult, DataConnection, Role } from '../../api/types
 import { downloadJson, readSingleItemJson } from '../../utils/importExport'
 import { useManagerGridInitialState, usePersistManagerGridState } from '../../hooks/useManagerGridState'
 import { CloneDialog } from './CloneDialog'
-import { CONNECTION_TYPE_ICONS, ConnectionDialog } from './ConnectionDialog'
+import { connectionTypeIcon, ConnectionDialog } from './ConnectionDialog'
 import { ManagerGrid, managerGridInitialState } from './ManagerGrid'
 import { ManagerSearchBox } from './ManagerSearchBox'
 
@@ -129,16 +129,19 @@ export function ConnectionsPanel({ roles }: { roles: Role[] }) {
       },
       {
         id: 'type',
-        accessorFn: (row) => TYPE_LABELS[row.type],
+        // Falls back to the raw value for a `type` outside TYPE_LABELS --
+        // e.g. legacy data from before a connection type was renamed/removed
+        // (see connections/migrations/0010_fix_legacy_sample_connection_types.py).
+        accessorFn: (row) => TYPE_LABELS[row.type] ?? row.type,
         header: ({ column }) => (
           <DataGridColumnHeader column={column} title="Type" filter={<SelectorColumnFilter column={column} />} />
         ),
         cell: ({ row }) => {
-          const Icon = CONNECTION_TYPE_ICONS[row.original.type]
+          const Icon = connectionTypeIcon(row.original.type)
           return (
             <span className="flex items-center gap-1.5">
               <Icon className="size-3.5 text-muted-foreground" />
-              {TYPE_LABELS[row.original.type]}
+              {TYPE_LABELS[row.original.type] ?? row.original.type}
             </span>
           )
         },
